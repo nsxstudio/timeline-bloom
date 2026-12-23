@@ -4,7 +4,7 @@ A faceted emerald crystal drops onto a frozen lake, opens into a lotus, and its 
 
 **Live demo:** https://nsxstudio.github.io/timeline-bloom/
 
-![timeline-bloom](cover.jpg)
+![timeline-bloom](preview.jpg)
 
 The first shockwave blooms a field of 85 lotuses across the water, the second brings out the northern lights and eclipse ring behind the mountains, and the third ignites the runes along the Torii gate. Then every flower dissolves into grains of light that spiral back together and reform the crystal again.
 
