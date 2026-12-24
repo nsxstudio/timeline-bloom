@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Emerald Crystal Lotus</title>
+  <title>Emerald Crystal Lotus — NSX Studio</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
@@ -21,7 +21,7 @@
       height: 100%;
       display: block;
     }
-    #brand {
+    #nsx-mark {
       position: fixed;
       right: 16px;
       bottom: 30.2%;
@@ -35,7 +35,7 @@
       z-index: 3;
       text-shadow: 0 0 12px rgba(16, 255, 136, 0.55), 0 2px 6px rgba(0, 0, 0, 0.85);
     }
-    #code-box {
+    #code-drawer {
       position: fixed;
       left: 0;
       right: 0;
@@ -47,7 +47,7 @@
       padding: 14px 16px 8px;
       z-index: 2;
     }
-    #bar {
+    #cursor-line {
       position: absolute;
       left: 8px;
       right: 8px;
@@ -57,7 +57,7 @@
       border-left: 2px solid #10ff88;
       border-radius: 2px;
     }
-    #track {
+    #code-scroll {
       position: relative;
       z-index: 2;
       font-size: 11px;
@@ -75,1195 +75,1248 @@
   </style>
 </head>
 <body>
-  <canvas id="gl"></canvas>
-  <div id="brand">NSX</div>
-  <div id="code-box">
-    <div id="bar"></div>
-    <div id="track"></div>
+  <canvas id="stage"></canvas>
+  <div id="nsx-mark">NSX</div>
+  <div id="code-drawer">
+    <div id="cursor-line"></div>
+    <div id="code-scroll"></div>
   </div>
 
   <script>
-    const rawCode = `import numpy as np
-from math import pi, sin, cos, exp
+    const previewSnippet = `import math
+from webgl2 import ShaderStage, Uniform
 
-def timeline_wave(r, start):
-    a, b = 3.3, 1.1
-    root = np.sqrt(b * b + 4.0 * a * (r - 0.3))
-    return start + (root - b) / (2.0 * a)
+LOOP_SEC = 15.0
+PULSE_BPM = 60.0
 
-def torii_runes(t, hit, speed=3.5, lag=0.55):
-    if t < hit: return 0.0
-    grow = 1.0 - exp(-(t - hit) / lag)
-    heal = 1.0 - ease(10.3, 11.9, t)
-    return speed * grow * heal
+def ripple_arrival(radius, t_origin):
+    c0, c1 = 2.95, 1.25
+    disc = math.sqrt(c1 * c1 + 4.0 * c0 * max(radius - 0.28, 0.0))
+    return t_origin + (disc - c1) / (2.0 * c0)
 
-def lotus_vortex(p, t0, t1, goal, axis, t):
-    x = np.clip((t - t0) / (t1 - t0), 0.0, 1.0)
-    e = x**3 * (x * (6.0 * x - 15.0) + 10.0)
-    a, b = p - axis, goal - axis
-    ra, rb = np.hypot(a[:, 0], a[:, 2]), np.hypot(b[:, 0], b[:, 2])
-    fa, fb = np.arctan2(a[:, 2], a[:, 0]), np.arctan2(b[:, 2], b[:, 0])
-    f = fa + ((fb - fa + pi) % (2.0 * pi) - pi) * e + 1.1 * sin(pi * e)
-    r = ra + (rb - ra) * e
-    y = p[:, 1] * (1.0 - e) + goal[:, 1] * e
-    return np.stack([axis[0] + r * cos(f), y, axis[2] + r * sin(f)], -1)
+def spiral_reclaim(pos, t_start, t_end, anchor, axis, now):
+    u = min(max((now - t_start) / (t_end - t_start), 0.0), 1.0)
+    ease = u * u * u * (u * (6.0 * u - 15.0) + 10.0)
+    r0 = math.hypot(pos[0] - axis[0], pos[2] - axis[2])
+    r1 = math.hypot(anchor[0] - axis[0], anchor[2] - axis[2])
+    ang = math.atan2(pos[2] - axis[2], pos[0] - axis[0]) + 1.25 * math.sin(math.pi * ease)
+    rad = r0 + (r1 - r0) * ease
+    return (axis[0] + rad * math.cos(ang), pos[1] * (1.0 - ease) + anchor[1] * ease, axis[2] + rad * math.sin(ang))
 
-def nsx_bloom(d, lp):
-    az, y = atan2(d.x, -d.z), d.y
-    for i in range(3):
-        ray = 0.25 + 0.75 * noise(az * 34.0 + cos(lp))
-        col = mix(emerald, gold, smoothstep(0.02, 0.14, y))
-    return col * ray`;
+def emerald_curtain(ray, phase):
+    az = math.atan2(ray.x, -ray.z)
+    band = 0.28 + 0.72 * math.sin(az * 28.0 + math.cos(phase))
+    return mix(EMERALD_GLOW, SOLAR_GOLD, smoothstep(0.02, 0.16, ray.y)) * band`;
 
-    const hl = s => s.replace(
-      /\b(import|from|as|def|return|if|for|in)\b|\b(timeline_wave|torii_runes|lotus_vortex|nsx_bloom|ease|noise|mix|smoothstep|range|sqrt|exp|clip|hypot|arctan2|stack|sin|cos|atan2)\b|\b(\d+(?:\.\d+)?)\b|([=+\-*/%<>]+)/g,
+    const colorize = src => src.replace(
+      /\b(import|from|def|return)\b|\b(ripple_arrival|spiral_reclaim|emerald_curtain|sqrt|max|min|hypot|atan2|sin|cos|mix|smoothstep)\b|\b(\d+(?:\.\d+)?)\b|([=+\-*/<>]+)/g,
       (m, kw, fn, nm, op) => kw ? `<span class="kw">${kw}</span>` : fn ? `<span class="fn">${fn}</span>` : nm ? `<span class="nm">${nm}</span>` : `<span class="op">${op}</span>`
     );
-    const codeLines = rawCode.split('\n');
-    const track = document.getElementById('track');
-    track.innerHTML = [...codeLines, '', ...codeLines].map((l, i) =>
-      `<div><span class="ln">${String((i % codeLines.length) + 1).padStart(2, '0')}</span>${hl(l)}</div>`
+
+    const lines = previewSnippet.split('\n');
+    const scroller = document.getElementById('code-scroll');
+    scroller.innerHTML = [...lines, '', ...lines].map((txt, idx) =>
+      `<div><span class="ln">${String((idx % lines.length) + 1).padStart(2, '0')}</span>${colorize(txt)}</div>`
     ).join('');
 
-    const canvas = document.getElementById('gl');
+    const canvas = document.getElementById('stage');
     const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
 
-    let W = 0, H = 0, ASP = 0.5625;
-    const T_END = 16.37;
-    const BEAT = T_END / 18.0;
-    const T_HIT = 0.36;
-    const OPEN0 = 0.60, OPEN1 = 1.55;
-    const BEATS = [0, 1, 2].map(k => T_HIT + (4 + 2 * k) * BEAT);
-    const T_LIGHT = BEATS[2] + 0.92;
-    const T_FREE = 9.85;
-    const T_GATHER = 12.0;
-    const SOLID0 = 14.15, SOLID1 = 15.2;
-    const T_DROP = T_END - 0.45;
-    const TAN = 0.485, SHIFT = 0.100;
-    const LENGTH = 1.22, DROP_HEIGHT = 0.85;
+    let viewW = 0, viewH = 0, aspect = 0.5625;
 
-    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-    const ease = (a, b, x) => {
+    // 15.0s seamless cycle at 60 BPM (15 beats)
+    const CYCLE_DUR = 15.0;
+    const PULSE_STEP = CYCLE_DUR / 15.0; // 1.0s per beat
+    const IMPACT_T = 0.28;
+    const SHARD_OPEN_A = 0.46, SHARD_OPEN_B = 1.32;
+    const PULSE_TIMES = [0, 1, 2].map(idx => IMPACT_T + (3.2 + 1.85 * idx) * PULSE_STEP); // ~3.48s, 5.33s, 7.18s
+    const TORII_IGNITE_T = PULSE_TIMES[2] + 0.72; // ~7.90s
+    const DISSOLVE_T = 9.05;
+    const RECLAIM_T = 11.10;
+    const FUSE_A = 13.05, FUSE_B = 14.05;
+    const DROP_START_T = CYCLE_DUR - 0.42;
+
+    const FOV_TAN = 0.465;
+    const HORIZON_OFFSET = 0.092;
+    const PRISM_LEN = 1.18;
+    const HOVER_ALT = 0.78;
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const smoothRamp = (a, b, x) => {
       const k = clamp((x - a) / (b - a), 0, 1);
       return k * k * (3 - 2 * k);
     };
-    const norm3 = v => {
-      const l = Math.hypot(v[0], v[1], v[2]) || 1;
-      return [v[0] / l, v[1] / l, v[2] / l];
+    const normalize3 = v => {
+      const len = Math.hypot(v[0], v[1], v[2]) || 1;
+      return [v[0] / len, v[1] / len, v[2] / len];
     };
-    const cross3 = (a, b) => [
+    const crossProd = (a, b) => [
       a[1] * b[2] - a[2] * b[1],
       a[2] * b[0] - a[0] * b[2],
       a[0] * b[1] - a[1] * b[0]
     ];
-    const AXIS = norm3([0.38, 0.92, 0.05]);
-    const TIP = [0, -0.02, 0];
 
-    function curve(t, kv) {
-      if (t <= kv[0][0]) return kv[0][1];
-      if (t >= kv[kv.length - 1][0]) return kv[kv.length - 1][1];
-      const n = kv.length;
-      const h = [], d = [];
-      for (let i = 0; i < n - 1; i++) {
-        h.push(kv[i + 1][0] - kv[i][0]);
-        d.push((kv[i + 1][1] - kv[i][1]) / h[i]);
+    const PRISM_TILT = normalize3([0.33, 0.94, 0.08]);
+    const PRISM_APEX = [0, -0.02, 0];
+
+    function hermiteSpline(t, keys) {
+      if (t <= keys[0][0]) return keys[0][1];
+      if (t >= keys[keys.length - 1][0]) return keys[keys.length - 1][1];
+      const count = keys.length;
+      const dt = [], slope = [];
+      for (let i = 0; i < count - 1; i++) {
+        dt.push(keys[i + 1][0] - keys[i][0]);
+        slope.push((keys[i + 1][1] - keys[i][1]) / dt[i]);
       }
-      const m = new Array(n).fill(0);
-      for (let i = 1; i < n - 1; i++) {
-        const p = Math.max(d[i - 1] * d[i], 0);
-        m[i] = p ? (2 * p) / (d[i - 1] + d[i]) : 0;
+      const tangents = new Array(count).fill(0);
+      for (let i = 1; i < count - 1; i++) {
+        const prod = Math.max(slope[i - 1] * slope[i], 0);
+        tangents[i] = prod ? (2 * prod) / (slope[i - 1] + slope[i]) : 0;
       }
-      let i = 0;
-      while (i < n - 2 && t >= kv[i + 1][0]) i++;
-      const s = (t - kv[i][0]) / h[i];
-      const u = m[i] * h[i], v = m[i + 1] * h[i];
-      const e = kv[i + 1][1] - kv[i][1];
-      const r = u + v - 2 * e;
-      return kv[i][1] + s * (u + s * (e - u - r + s * r));
+      let idx = 0;
+      while (idx < count - 2 && t >= keys[idx + 1][0]) idx++;
+      const s = (t - keys[idx][0]) / dt[idx];
+      const u = tangents[idx] * dt[idx];
+      const v = tangents[idx + 1] * dt[idx];
+      const delta = keys[idx + 1][1] - keys[idx][1];
+      const c = u + v - 2 * delta;
+      return keys[idx][1] + s * (u + s * (delta - u - c + s * c));
     }
 
-    function interp(x, xs, ys) {
+    function lerpTable(x, xs, ys) {
       if (x <= xs[0]) return ys[0];
       if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
-      let i = 0;
-      while (x > xs[i + 1]) i++;
-      return ys[i] + ((x - xs[i]) / (xs[i + 1] - xs[i])) * (ys[i + 1] - ys[i]);
+      let idx = 0;
+      while (x > xs[idx + 1]) idx++;
+      return ys[idx] + ((x - xs[idx]) / (xs[idx + 1] - xs[idx])) * (ys[idx + 1] - ys[idx]);
     }
 
-    function mulberry(a) {
+    function seededRng(seed) {
+      let state = seed >>> 0;
       return () => {
-        a |= 0; a = a + 0x6D2B79F5 | 0;
-        let t = Math.imul(a ^ a >>> 15, 1 | a);
-        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+        state = (state + 0x9E3779B9) | 0;
+        let z = Math.imul(state ^ (state >>> 16), 0x85EBCA6B);
+        z = Math.imul(z ^ (z >>> 13), 0xC2B2AE35);
+        return ((z ^ (z >>> 16)) >>> 0) / 4294967296;
       };
     }
 
-    function makeBodyPlanes() {
-      const rng = mulberry(5);
-      const out = [];
-      const turn = 0.35;
-      const defs = [
-        [0.0, turn, 0.205, 0.06],
-        [0.46, turn, 0.61 * 0.46, 0.02],
-        [0.24, turn + Math.PI / 6, 0.235, 0.03],
-        [-0.52, turn, 0.61 * 0.52, 0.0],
-        [-0.30, turn + Math.PI / 6, 0.240, 0.03]
+    function createCrystalFacets() {
+      const rand = seededRng(409);
+      const planes = [];
+      const twist = 0.28;
+      const tiers = [
+        [0.0, twist, 0.198, 0.05],
+        [0.48, twist, 0.59 * 0.48, 0.02],
+        [0.25, twist + Math.PI / 6, 0.228, 0.025],
+        [-0.50, twist, 0.59 * 0.50, 0.0],
+        [-0.28, twist + Math.PI / 6, 0.232, 0.025]
       ];
-      for (const [ny, off, d, jit] of defs) {
-        const c = Math.sqrt(1 - ny * ny);
+      for (const [ny, offset, dist, jitter] of tiers) {
+        const rad = Math.sqrt(1 - ny * ny);
         for (let k = 0; k < 6; k++) {
-          const f = k * Math.PI / 3 + off + (rng() - 0.5) * 0.06;
-          out.push(c * Math.cos(f), ny, c * Math.sin(f), d * (1 + (rng() * 2 - 1) * jit));
+          const phi = k * Math.PI / 3 + offset + (rand() - 0.5) * 0.05;
+          planes.push(
+            rad * Math.cos(phi),
+            ny,
+            rad * Math.sin(phi),
+            dist * (1 + (rand() * 2 - 1) * jitter)
+          );
         }
       }
-      return new Float32Array(out);
+      return new Float32Array(planes);
     }
-    const BODY_PLANES = makeBodyPlanes();
+    const CRYSTAL_PLANES = createCrystalFacets();
 
-    function buildFlowerData() {
-      const rng = mulberry(21);
-      const verts = [];
-      const norms = [];
-      const sus = [];
-      const metas = [];
-      const partInfo = [];
+    function createLotusGeometry() {
+      const rand = seededRng(733);
+      const positions = [];
+      const normals = [];
+      const uvCoords = [];
+      const partMeta = [];
+      const partList = [];
 
-      const rings = [
-        [6, 1.0, 0.27, 30, 9, 14, 0.0, 0.0, 0.07, 0.045],
-        [6, 0.84, 0.27, 52, 33, 44, 0.594, 0.28, 0.05, 0.042],
-        [5, 0.56, 0.25, 75, 57, 126, 1.09, 0.56, 0.045, 0.036]
+      // 18 petals across 3 tiers (7 outer, 6 mid, 5 inner) + 12 core stamens
+      const tiers = [
+        [7, 1.04, 0.26, 28, 8, 12, 0.0, 0.0, 0.068, 0.044],
+        [6, 0.85, 0.27, 50, 31, 38, 0.52, 0.25, 0.052, 0.040],
+        [5, 0.58, 0.25, 74, 55, 118, 0.96, 0.50, 0.044, 0.035]
       ];
 
-      const S = [0, 0.16, 0.37, 0.56, 0.73, 0.88, 1.0];
-      const U = [-1, -0.55, 0.0, 0.55, 1.0];
+      const sSteps = [0, 0.16, 0.37, 0.56, 0.73, 0.88, 1.0];
+      const uSteps = [-1, -0.55, 0.0, 0.55, 1.0];
 
-      function pushTri(p0, p1, p2, s0, s1, s2, meta) {
-        const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-        const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
-        const n = norm3(cross3(e1, e2));
-        verts.push(...p0, ...p1, ...p2);
-        norms.push(...n, ...n, ...n);
-        sus.push(...s0, ...s1, ...s2);
-        metas.push(...meta, ...meta, ...meta);
+      function emitTri(a, b, c, uva, uvb, uvc, meta) {
+        const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const n = normalize3(crossProd(ab, ac));
+        positions.push(...a, ...b, ...c);
+        normals.push(...n, ...n, ...n);
+        uvCoords.push(...uva, ...uvb, ...uvc);
+        partMeta.push(...meta, ...meta, ...meta);
       }
 
-      let pIdx = 0;
-      for (let ring = 0; ring < rings.length; ring++) {
-        const [n, size, wideR, t0, t1, off, bornBase, freeBase, base, thick] = rings[ring];
-        for (let k = 0; k < n; k++) {
-          const length = size * (1 + (rng() - 0.5) * 0.1);
-          const width = length * wideR;
-          const a0 = (t0 + (rng() - 0.5) * 4) * Math.PI / 180;
-          const a1 = (t1 + (rng() - 0.5) * 6) * Math.PI / 180;
-          const curl = a1 - a0;
-          const yaw = (off + k * 360 / n + (rng() - 0.5) * 4) * Math.PI / 180;
-          const late = 0.05 * rng();
-          const born = bornBase + late;
-          const free = freeBase + 2 * late;
-          const fr = [Math.cos(yaw), 0, Math.sin(yaw)];
-          const sd = [-fr[2], 0, fr[0]];
-          const lean = (rng() - 0.5) * 0.05;
-          const roll = 0.16;
+      let partIndex = 0;
+      for (let tier = 0; tier < tiers.length; tier++) {
+        const [count, lenBase, widthRatio, deg0, deg1, azOff, spawnBase, releaseBase, rootR, thickness] = tiers[tier];
+        for (let k = 0; k < count; k++) {
+          const length = lenBase * (1 + (rand() - 0.5) * 0.09);
+          const width = length * widthRatio;
+          const a0 = (deg0 + (rand() - 0.5) * 3.5) * Math.PI / 180;
+          const a1 = (deg1 + (rand() - 0.5) * 5.5) * Math.PI / 180;
+          const bend = a1 - a0;
+          const yaw = (azOff + k * 360 / count + (rand() - 0.5) * 3.5) * Math.PI / 180;
+          const delay = 0.045 * rand();
+          const spawn = spawnBase + delay;
+          const release = releaseBase + 2 * delay;
+          const fwd = [Math.cos(yaw), 0, Math.sin(yaw)];
+          const side = [-fwd[2], 0, fwd[0]];
+          const tilt = (rand() - 0.5) * 0.045;
+          const camber = 0.16;
 
-          const wide = s => width * interp(s, S, [0.17, 0.36, 0.72, 0.93, 1.0, 0.66, 0.02]);
-          const ang = s => a0 + curl * interp(s, [0, 0.34, 0.40, 0.70, 0.76, 1], [0, 0.12, 0.45, 0.55, 0.88, 1]);
-          const spine = s => {
+          const widthAt = s => width * lerpTable(s, sSteps, [0.17, 0.36, 0.72, 0.93, 1.0, 0.66, 0.02]);
+          const pitchAt = s => a0 + bend * lerpTable(s, [0, 0.34, 0.40, 0.70, 0.76, 1], [0, 0.12, 0.45, 0.55, 0.88, 1]);
+          const spineAt = s => {
             let x = 0, y = 0;
             for (let i = 0; i < 12; i++) {
-              const a = ang(((i + 0.5) / 12) * s);
-              x += Math.cos(a) * length * s / 12;
-              y += Math.sin(a) * length * s / 12;
+              const ang = pitchAt(((i + 0.5) / 12) * s);
+              x += Math.cos(ang) * length * s / 12;
+              y += Math.sin(ang) * length * s / 12;
             }
-            const a = ang(s);
-            const c = [
-              fr[0] * (base + x) + sd[0] * lean * length * s * s,
+            const ang = pitchAt(s);
+            const pt = [
+              fwd[0] * (rootR + x) + side[0] * tilt * length * s * s,
               y + 0.03,
-              fr[2] * (base + x) + sd[2] * lean * length * s * s
+              fwd[2] * (rootR + x) + side[2] * tilt * length * s * s
             ];
-            const nv = [-fr[0] * Math.sin(a), Math.cos(a), -fr[2] * Math.sin(a)];
-            return [c, nv];
+            const nrm = [-fwd[0] * Math.sin(ang), Math.cos(ang), -fwd[2] * Math.sin(ang)];
+            return [pt, nrm];
           };
 
-          const grid = [];
-          const gridSU = [];
-          for (let i = 0; i < S.length; i++) {
-            const s = S[i];
-            const [c, nv] = spine(s);
-            const w = wide(s);
-            for (let j = 0; j < U.length; j++) {
-              const u = U[j];
-              const z = thick * [0, 0.72, 1.0, 0.68, 0][j] * (1 - 0.7 * s);
+          const pts = [];
+          const uvs = [];
+          for (let i = 0; i < sSteps.length; i++) {
+            const s = sSteps[i];
+            const [pt, nrm] = spineAt(s);
+            const w = widthAt(s);
+            for (let j = 0; j < uSteps.length; j++) {
+              const u = uSteps[j];
+              const z = thickness * [0, 0.72, 1.0, 0.68, 0][j] * (1 - 0.7 * s);
               const cup = 0.26 * w * Math.pow(Math.abs(u), 1.5);
-              grid.push([
-                c[0] + sd[0] * (w * u) + nv[0] * (z + cup + roll * u * w),
-                c[1] + nv[1] * (z + cup + roll * u * w),
-                c[2] + sd[2] * (w * u) + nv[2] * (z + cup + roll * u * w)
+              const disp = z + cup + camber * u * w;
+              pts.push([
+                pt[0] + side[0] * (w * u) + nrm[0] * disp,
+                pt[1] + nrm[1] * disp,
+                pt[2] + side[2] * (w * u) + nrm[2] * disp
               ]);
-              gridSU.push([s, u]);
+              uvs.push([s, u]);
             }
           }
 
-          const meta = [pIdx, 0, born, free];
-          for (let i = 0; i < S.length - 1; i++) {
-            for (let j = 0; j < U.length - 1; j++) {
+          const meta = [partIndex, 0, spawn, release];
+          for (let i = 0; i < sSteps.length - 1; i++) {
+            for (let j = 0; j < uSteps.length - 1; j++) {
               const i0 = i * 5 + j, i1 = i0 + 1, i2 = i0 + 6, i3 = i0 + 5;
-              pushTri(grid[i0], grid[i1], grid[i2], gridSU[i0], gridSU[i1], gridSU[i2], meta);
-              pushTri(grid[i0], grid[i2], grid[i3], gridSU[i0], gridSU[i2], gridSU[i3], meta);
+              emitTri(pts[i0], pts[i1], pts[i2], uvs[i0], uvs[i1], uvs[i2], meta);
+              emitTri(pts[i0], pts[i2], pts[i3], uvs[i0], uvs[i2], uvs[i3], meta);
             }
           }
-          partInfo.push({ kind: 0, yaw, ring, born, free });
-          pIdx++;
+          partList.push({ isCore: 0, yaw, tier, spawn, release });
+          partIndex++;
         }
       }
 
-      for (let k = 0; k < 11; k++) {
-        const f = k * 2.39996 + 0.3;
-        const lean = (5 + 30 * Math.sqrt(k / 11)) * Math.PI / 180;
-        const r = 0.028 * Math.sqrt(k);
-        const o = [Math.cos(f) * r, 0.05, Math.sin(f) * r];
-        const d = norm3([Math.sin(lean) * Math.cos(f), Math.cos(lean), Math.sin(lean) * Math.sin(f)]);
-        const a = norm3(cross3(d, [0.3, 0.2, 1.0]));
-        const b = cross3(d, a);
-        const len = 0.44 - 0.012 * k + 0.04 * rng();
-        const rad = 0.025;
-        const ringPts = [];
+      for (let k = 0; k < 12; k++) {
+        const phi = k * 2.39996 + 0.22;
+        const lean = (6 + 29 * Math.sqrt(k / 12)) * Math.PI / 180;
+        const rad = 0.027 * Math.sqrt(k);
+        const origin = [Math.cos(phi) * rad, 0.05, Math.sin(phi) * rad];
+        const dir = normalize3([Math.sin(lean) * Math.cos(phi), Math.cos(lean), Math.sin(lean) * Math.sin(phi)]);
+        const b1 = normalize3(crossProd(dir, [0.3, 0.2, 1.0]));
+        const b2 = crossProd(dir, b1);
+        const len = 0.43 - 0.011 * k + 0.035 * rand();
+        const r = 0.024;
+        const collar = [];
         for (let i = 0; i < 6; i++) {
-          const ang = i * Math.PI / 3;
-          ringPts.push([
-            o[0] + d[0] * len * 0.55 + (a[0] * Math.cos(ang) + b[0] * Math.sin(ang)) * rad,
-            o[1] + d[1] * len * 0.55 + (a[1] * Math.cos(ang) + b[1] * Math.sin(ang)) * rad,
-            o[2] + d[2] * len * 0.55 + (a[2] * Math.cos(ang) + b[2] * Math.sin(ang)) * rad
+          const a = i * Math.PI / 3;
+          collar.push([
+            origin[0] + dir[0] * len * 0.55 + (b1[0] * Math.cos(a) + b2[0] * Math.sin(a)) * r,
+            origin[1] + dir[1] * len * 0.55 + (b1[1] * Math.cos(a) + b2[1] * Math.sin(a)) * r,
+            origin[2] + dir[2] * len * 0.55 + (b1[2] * Math.cos(a) + b2[2] * Math.sin(a)) * r
           ]);
         }
-        const tip = [o[0] + d[0] * len, o[1] + d[1] * len, o[2] + d[2] * len];
-        const meta = [pIdx, 1, 0.95 + k * 0.03, 1.0];
+        const apex = [origin[0] + dir[0] * len, origin[1] + dir[1] * len, origin[2] + dir[2] * len];
+        const meta = [partIndex, 1, 0.82 + k * 0.025, 0.92];
         for (let i = 0; i < 6; i++) {
-          const n = (i + 1) % 6;
-          pushTri(o, ringPts[i], ringPts[n], [0, 0], [0.55, i / 6], [0.55, n / 6], meta);
-          pushTri(ringPts[i], tip, ringPts[n], [0.55, i / 6], [1, 0], [0.55, n / 6], meta);
+          const next = (i + 1) % 6;
+          emitTri(origin, collar[i], collar[next], [0, 0], [0.55, i / 6], [0.55, next / 6], meta);
+          emitTri(collar[i], apex, collar[next], [0.55, i / 6], [1, 0], [0.55, next / 6], meta);
         }
-        partInfo.push({ kind: 1, yaw: f, ring: 3, born: 0.95 + k * 0.03, free: 1.0 });
-        pIdx++;
+        partList.push({ isCore: 1, yaw: phi, tier: 3, spawn: 0.82 + k * 0.025, release: 0.92 });
+        partIndex++;
       }
 
       return {
-        verts: new Float32Array(verts),
-        norms: new Float32Array(norms),
-        sus: new Float32Array(sus),
-        metas: new Float32Array(metas),
-        count: verts.length / 3,
-        partInfo
+        positions: new Float32Array(positions),
+        normals: new Float32Array(normals),
+        uvCoords: new Float32Array(uvCoords),
+        partMeta: new Float32Array(partMeta),
+        vertexCount: positions.length / 3,
+        partList
       };
     }
 
-    function buildFieldInstances() {
-      const rng = mulberry(12);
-      const pts = [];
-      let tries = 0;
-      while (pts.length < 85 && tries < 14000) {
-        tries++;
-        const r = 2.3 + 21 * Math.pow(rng(), 0.72);
-        const a = r > 6 ? (rng() - 0.5) * 1.4 : (rng() - 0.5) * 3.6;
-        const x = r * Math.sin(a), z = -r * Math.cos(a);
-        const s = (0.36 + rng() * 0.5) * (r > 3.2 ? 1.0 : 0.65);
-        if (z > -0.3 && Math.abs(x) < 1.9) continue;
-        let ok = Math.hypot(x, z) > 1.3 + s;
-        for (const q of pts) {
-          if (Math.hypot(x - q[0], z - q[1]) < 1.08 * (s + q[2])) { ok = false; break; }
+    function createGardenField() {
+      const rand = seededRng(918);
+      const items = [];
+      let attempts = 0;
+      while (items.length < 88 && attempts < 15000) {
+        attempts++;
+        const r = 2.25 + 20.5 * Math.pow(rand(), 0.72);
+        const az = r > 5.8 ? (rand() - 0.5) * 1.45 : (rand() - 0.5) * 3.6;
+        const x = r * Math.sin(az), z = -r * Math.cos(az);
+        const scale = (0.35 + rand() * 0.48) * (r > 3.1 ? 1.0 : 0.64);
+        if (z > -0.3 && Math.abs(x) < 1.85) continue;
+        let valid = Math.hypot(x, z) > 1.28 + scale;
+        for (const q of items) {
+          if (Math.hypot(x - q[0], z - q[1]) < 1.08 * (scale + q[2])) { valid = false; break; }
         }
-        if (ok) pts.push([x, z, s, rng() * 6.283]);
+        if (valid) items.push([x, z, scale, rand() * 6.283185]);
       }
-      const maxR = Math.max(...pts.map(p => Math.hypot(p[0], p[1])));
-      const f0 = new Float32Array(pts.length * 4);
-      const f1 = new Float32Array(pts.length * 4);
-      pts.forEach((p, i) => {
-        const R = Math.hypot(p[0], p[1]);
-        const root = Math.sqrt(1.21 + 13.2 * Math.max(R - 0.3, 0));
-        const born = BEATS[0] + 0.12 + (root - 1.1) / 6.6 + rng() * 0.12;
-        const free = 9.35 + 0.75 * (1 - R / maxR) + rng() * 0.25;
-        f0.set(p, i * 4);
-        f1.set([born, free, rng(), 0], i * 4);
+      const maxR = Math.max(...items.map(p => Math.hypot(p[0], p[1])));
+      const instPose = new Float32Array(items.length * 4);
+      const instTiming = new Float32Array(items.length * 4);
+      items.forEach((p, idx) => {
+        const dist = Math.hypot(p[0], p[1]);
+        const disc = Math.sqrt(1.5625 + 11.8 * Math.max(dist - 0.28, 0));
+        const spawn = PULSE_TIMES[0] + 0.10 + (disc - 1.25) / 5.9 + rand() * 0.10;
+        const release = 8.60 + 0.68 * (1 - dist / maxR) + rand() * 0.22;
+        instPose.set(p, idx * 4);
+        instTiming.set([spawn, release, rand(), 0], idx * 4);
       });
-      return { f0, f1, count: pts.length };
+      return { instPose, instTiming, count: items.length };
     }
 
-    function buildGrains(flower) {
-      const rng = mulberry(3);
-      const N = 6800;
-      const triCount = flower.count / 3;
-      const pos = new Float32Array(N * 3);
-      const goal = new Float32Array(N * 3);
-      const meta = new Float32Array(N * 4);
-      const timeData = new Float32Array(N * 4);
+    function createMotes(lotus) {
+      const rand = seededRng(557);
+      const total = 7000;
+      const triTotal = lotus.vertexCount / 3;
+      const originPos = new Float32Array(total * 3);
+      const targetPos = new Float32Array(total * 3);
+      const seedData = new Float32Array(total * 4);
+      const lifeData = new Float32Array(total * 4);
 
-      for (let i = 0; i < N; i++) {
-        if (i < 550) {
-          const arm = i % 2;
-          const tNorm = (i / 550);
-          const ang = tNorm * Math.PI * 6.0 + arm * Math.PI;
-          const rad = 1.05 + 0.45 * Math.sin(tNorm * Math.PI);
-          pos[i * 3] = Math.cos(ang) * rad;
-          pos[i * 3 + 1] = 0.05 + tNorm * 1.45;
-          pos[i * 3 + 2] = Math.sin(ang) * rad;
+      for (let i = 0; i < total; i++) {
+        if (i < 580) {
+          const strand = i % 2;
+          const frac = i / 580;
+          const theta = frac * Math.PI * 6.0 + strand * Math.PI;
+          const rad = 1.05 + 0.44 * Math.sin(frac * Math.PI);
+          originPos[i * 3] = Math.cos(theta) * rad;
+          originPos[i * 3 + 1] = 0.05 + frac * 1.42;
+          originPos[i * 3 + 2] = Math.sin(theta) * rad;
 
-          goal[i * 3] = Math.cos(ang) * 0.22;
-          goal[i * 3 + 1] = -0.35 + tNorm * 0.75;
-          goal[i * 3 + 2] = Math.sin(ang) * 0.22;
+          targetPos[i * 3] = Math.cos(theta) * 0.21;
+          targetPos[i * 3 + 1] = -0.34 + frac * 0.72;
+          targetPos[i * 3 + 2] = Math.sin(theta) * 0.21;
 
-          meta.set([tNorm, 0.9, rng(), rng()], i * 4);
-          timeData.set([2.0, T_FREE + tNorm * 0.4, 0.4 + tNorm * 1.2, arm], i * 4);
+          seedData.set([frac, 0.9, rand(), rand()], i * 4);
+          lifeData.set([2.0, DISSOLVE_T + frac * 0.36, 0.35 + frac * 1.1, strand], i * 4);
           continue;
         }
 
-        const ti = Math.floor(rng() * triCount) * 3;
-        let r1 = rng(), r2 = rng();
-        if (r1 + r2 > 1) { r1 = 1 - r1; r2 = 1 - r2; }
-        const r0 = 1 - r1 - r2;
+        const triBase = Math.floor(rand() * triTotal) * 3;
+        let b1 = rand(), b2 = rand();
+        if (b1 + b2 > 1) { b1 = 1 - b1; b2 = 1 - b2; }
+        const b0 = 1 - b1 - b2;
 
-        const v0 = ti * 3, v1 = (ti + 1) * 3, v2 = (ti + 2) * 3;
-        pos[i * 3] = flower.verts[v0] * r0 + flower.verts[v1] * r1 + flower.verts[v2] * r2;
-        pos[i * 3 + 1] = flower.verts[v0 + 1] * r0 + flower.verts[v1 + 1] * r1 + flower.verts[v2 + 1] * r2;
-        pos[i * 3 + 2] = flower.verts[v0 + 2] * r0 + flower.verts[v1 + 2] * r1 + flower.verts[v2 + 2] * r2;
+        const p0 = triBase * 3, p1 = (triBase + 1) * 3, p2 = (triBase + 2) * 3;
+        originPos[i * 3] = lotus.positions[p0] * b0 + lotus.positions[p1] * b1 + lotus.positions[p2] * b2;
+        originPos[i * 3 + 1] = lotus.positions[p0 + 1] * b0 + lotus.positions[p1 + 1] * b1 + lotus.positions[p2 + 1] * b2;
+        originPos[i * 3 + 2] = lotus.positions[p0 + 2] * b0 + lotus.positions[p1 + 2] * b1 + lotus.positions[p2 + 2] * b2;
 
-        const s0 = ti * 2, s1 = (ti + 1) * 2, s2 = (ti + 2) * 2;
-        const s = flower.sus[s0] * r0 + flower.sus[s1] * r1 + flower.sus[s2] * r2;
-        const u = flower.sus[s0 + 1] * r0 + flower.sus[s1 + 1] * r1 + flower.sus[s2 + 1] * r2;
+        const u0 = triBase * 2, u1 = (triBase + 1) * 2, u2 = (triBase + 2) * 2;
+        const s = lotus.uvCoords[u0] * b0 + lotus.uvCoords[u1] * b1 + lotus.uvCoords[u2] * b2;
+        const u = lotus.uvCoords[u0 + 1] * b0 + lotus.uvCoords[u1 + 1] * b1 + lotus.uvCoords[u2 + 1] * b2;
 
-        const m0 = ti * 4;
-        const pIdx = flower.metas[m0];
-        const hot = flower.metas[m0 + 1];
-        const born = flower.metas[m0 + 2];
-        const freeBase = flower.metas[m0 + 3];
-        const free = T_FREE + freeBase + (1 - s) * 0.6 + 0.1 * Math.sin(s * 17 + pIdx * 2.1);
+        const m0 = triBase * 4;
+        const partIdx = lotus.partMeta[m0];
+        const isCore = lotus.partMeta[m0 + 1];
+        const spawn = lotus.partMeta[m0 + 2];
+        const relBase = lotus.partMeta[m0 + 3];
+        const release = DISSOLVE_T + relBase + (1 - s) * 0.55 + 0.09 * Math.sin(s * 17 + partIdx * 2.1);
 
-        if (hot > 0.5) {
-          const h = rng(), ang = rng() * 6.283;
-          const rad = 0.095 * Math.pow(Math.sin(Math.PI * Math.pow(h, 0.62)), 0.8);
-          goal[i * 3] = rad * Math.cos(ang);
-          goal[i * 3 + 1] = -0.29 + h * 0.44;
-          goal[i * 3 + 2] = rad * Math.sin(ang);
+        if (isCore > 0.5) {
+          const h = rand(), phi = rand() * 6.283185;
+          const rad = 0.092 * Math.pow(Math.sin(Math.PI * Math.pow(h, 0.62)), 0.8);
+          targetPos[i * 3] = rad * Math.cos(phi);
+          targetPos[i * 3 + 1] = -0.28 + h * 0.43;
+          targetPos[i * 3 + 2] = rad * Math.sin(phi);
         } else {
-          const ang = Math.floor(rng() * 6) * Math.PI / 3 + 0.35;
-          const h = (rng() - 0.5) * LENGTH * 0.92;
-          const taper = Math.max(0.05, 1.0 - Math.abs(h) / (LENGTH * 0.54));
-          const rad = 0.215 * Math.pow(taper, 0.65);
-          const jitter = (rng() - 0.5) * 0.04;
-          goal[i * 3] = Math.cos(ang + jitter) * rad;
-          goal[i * 3 + 1] = h;
-          goal[i * 3 + 2] = Math.sin(ang + jitter) * rad;
+          const phi = Math.floor(rand() * 6) * Math.PI / 3 + 0.28;
+          const h = (rand() - 0.5) * PRISM_LEN * 0.92;
+          const taper = Math.max(0.05, 1.0 - Math.abs(h) / (PRISM_LEN * 0.54));
+          const rad = 0.208 * Math.pow(taper, 0.65);
+          const jit = (rand() - 0.5) * 0.038;
+          targetPos[i * 3] = Math.cos(phi + jit) * rad;
+          targetPos[i * 3 + 1] = h;
+          targetPos[i * 3 + 2] = Math.sin(phi + jit) * rad;
         }
 
-        meta.set([s, u, rng(), rng()], i * 4);
-        timeData.set([hot, free, born, pIdx], i * 4);
+        seedData.set([s, u, rand(), rand()], i * 4);
+        lifeData.set([isCore, release, spawn, partIdx], i * 4);
       }
-      return { pos, goal, meta, timeData, count: N };
+      return { originPos, targetPos, seedData, lifeData, count: total };
     }
 
-    function buildSnow() {
-      const rng = mulberry(14);
-      const N = 1100;
-      const d = new Float32Array(N * 4);
-      const p = new Float32Array(N * 4);
-      for (let i = 0; i < N; i++) {
-        d.set([(rng() - 0.5) * 20, rng() * 8.0, -20 + rng() * 26, 2.4 + Math.pow(rng(), 2.5) * 5.2], i * 4);
-        p.set([rng() * 6.28, 0.08 + rng() * 0.2, 1 + Math.floor(rng() * 3), rng()], i * 4);
+    function createEmbers() {
+      const rand = seededRng(271);
+      const count = 1150;
+      const spatial = new Float32Array(count * 4);
+      const motion = new Float32Array(count * 4);
+      for (let i = 0; i < count; i++) {
+        spatial.set([(rand() - 0.5) * 20, rand() * 8.0, -20 + rand() * 26, 2.4 + Math.pow(rand(), 2.5) * 5.2], i * 4);
+        motion.set([rand() * 6.283185, 0.08 + rand() * 0.2, 1 + Math.floor(rand() * 3), rand()], i * 4);
       }
-      return { d, p, count: N };
+      return { spatial, motion, count };
     }
 
-    const NOISE = `
-float h2(vec2 p) {
+    const GLSL_NOISE = `
+float hash21(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
 }
-float vn(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
+float vnoise(vec2 p) {
+  vec2 cell = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(
-    mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x),
-    mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x),
+    mix(hash21(cell), hash21(cell + vec2(1.0, 0.0)), f.x),
+    mix(hash21(cell + vec2(0.0, 1.0)), hash21(cell + vec2(1.0, 1.0)), f.x),
     f.y
   );
 }`;
 
-    const QUAD_VS = `#version 300 es
-out vec2 uv;
+    const FULLSCREEN_VS = `#version 300 es
+out vec2 vUv;
 void main() {
   vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0;
-  uv = p;
+  vUv = p;
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-    const WORLD_FS = `#version 300 es
+    const SANCTUARY_FS = `#version 300 es
 precision highp float;
-in vec2 uv;
-uniform vec3 EYE, CW_, CU, CV, CC;
-uniform float ASP, TF, SHY, A, LP, RING, RA, LOW, T, WARM, GLOW, BA, PH;
-out vec4 o;
-${NOISE}
-vec3 aurora(vec3 d) {
-  vec3 s = vec3(0.0);
-  float az = atan(d.x, -d.z), y = d.y;
-  vec2 q = vec2(cos(LP), sin(LP));
+in vec2 vUv;
+uniform vec3 uCamPos, uFwd, uRight, uUp, uPrismPos;
+uniform float uAspect, uFovTan, uHorizonShift, uAurora, uLoopAngle, uRippleR, uRippleAmp, uSkyGlow, uTime, uGatePower, uPrismGlow, uPulseAmp, uPulsePhase;
+out vec4 fragColor;
+${GLSL_NOISE}
+
+vec3 emeraldCurtains(vec3 dir) {
+  vec3 acc = vec3(0.0);
+  float az = atan(dir.x, -dir.z), y = dir.y;
+  vec2 loopVec = vec2(cos(uLoopAngle), sin(uLoopAngle));
   for (int i = 0; i < 3; i++) {
-    float n = float(i), a = az * (1.0 + 0.25 * n) + n * 1.7;
-    float b = 0.125 + 0.045 * n + (0.034 + 0.01 * n) * sin(a * 5.2 + q.x * 0.55 + n * 2.0)
-      + 0.016 * sin(a * 12.5 - q.y * 0.8 + n) + (0.10 - 0.12 * n) * az;
-    float bend = a + 0.045 * sin(a * 17.0 + y * 9.0 + q.y * 0.7) + 0.10 * (y - b) * sin(n * 2.0 + 1.0);
-    float ray = 0.24 + 0.58 * pow(max(vn(vec2(bend * 34.0 + q.x * 0.8, n * 7.0 + q.y * 0.8)), 0.0), 1.5)
-      + 0.75 * pow(max(vn(vec2(bend * 95.0 + q.y * 1.2, n * 5.0 + q.x * 0.9)), 0.0), 2.5);
-    float big = 0.28 + 1.15 * vn(vec2(a * 4.0 + q.x * 0.5, n * 9.0 + q.y * 0.5));
-    float u = y - b;
-    float h = (0.060 + 0.032 * n) * (0.6 + 0.8 * vn(vec2(bend * 20.0, n + q.x * 0.5)));
-    float e = smoothstep(-0.012, 0.012, u) * exp(-max(u, 0.0) / h);
+    float layer = float(i);
+    float a = az * (1.0 + 0.25 * layer) + layer * 1.7;
+    float base = 0.125 + 0.045 * layer + (0.034 + 0.01 * layer) * sin(a * 5.2 + loopVec.x * 0.55 + layer * 2.0)
+      + 0.016 * sin(a * 12.5 - loopVec.y * 0.8 + layer) + (0.10 - 0.12 * layer) * az;
+    float warp = a + 0.045 * sin(a * 17.0 + y * 9.0 + loopVec.y * 0.7) + 0.10 * (y - base) * sin(layer * 2.0 + 1.0);
+    float streak = 0.24 + 0.58 * pow(max(vnoise(vec2(warp * 34.0 + loopVec.x * 0.8, layer * 7.0 + loopVec.y * 0.8)), 0.0), 1.5)
+      + 0.75 * pow(max(vnoise(vec2(warp * 95.0 + loopVec.y * 1.2, layer * 5.0 + loopVec.x * 0.9)), 0.0), 2.5);
+    float patchAmt = 0.28 + 1.15 * vnoise(vec2(a * 4.0 + loopVec.x * 0.5, layer * 9.0 + loopVec.y * 0.5));
+    float hDiff = y - base;
+    float falloff = (0.060 + 0.032 * layer) * (0.6 + 0.8 * vnoise(vec2(warp * 20.0, layer + loopVec.x * 0.5)));
+    float mask = smoothstep(-0.012, 0.012, hDiff) * exp(-max(hDiff, 0.0) / falloff);
     vec3 emerald = vec3(0.06, 1.05, 0.52);
-    vec3 cyan = vec3(0.08, 0.82, 0.95);
+    vec3 teal = vec3(0.08, 0.82, 0.95);
     vec3 gold = vec3(1.10, 0.78, 0.22);
-    vec3 c = mix(emerald, mix(cyan, gold, smoothstep(0.055, 0.15, u)), smoothstep(0.018, 0.08, u));
-    c += vec3(0.95, 0.62, 0.12) * exp(-pow((u - 0.002) / 0.011, 2.0)) * 0.36;
-    s += c * ray * big * e * (1.0 - 0.26 * n);
+    vec3 bandCol = mix(emerald, mix(teal, gold, smoothstep(0.055, 0.15, hDiff)), smoothstep(0.018, 0.08, hDiff));
+    bandCol += vec3(0.95, 0.62, 0.12) * exp(-pow((hDiff - 0.002) / 0.011, 2.0)) * 0.36;
+    acc += bandCol * streak * patchAmt * mask * (1.0 - 0.26 * layer);
   }
-  return s;
+  return acc;
 }
-const float GATE = -0.075;
-const mat2 M2 = mat2(0.8, 0.6, -0.6, 0.8);
-float ridge(vec2 p) {
-  float a = 0.5, s = 0.0, w = 1.0;
+
+const float TORII_AZ = -0.065;
+const mat2 ROT_OCT = mat2(0.8, 0.6, -0.6, 0.8);
+
+float ridgeNoise(vec2 p) {
+  float amp = 0.5, sum = 0.0, weight = 1.0;
   for (int i = 0; i < 4; i++) {
-    float n = 1.0 - abs(2.0 * vn(p) - 1.0);
+    float n = 1.0 - abs(2.0 * vnoise(p) - 1.0);
     n *= n;
-    s += a * n * w;
-    w = clamp(n * 1.6, 0.0, 1.0);
-    a *= 0.5;
-    p = M2 * p * 2.07 + 3.1;
+    sum += amp * n * weight;
+    weight = clamp(n * 1.6, 0.0, 1.0);
+    amp *= 0.5;
+    p = ROT_OCT * p * 2.07 + 3.1;
   }
-  return s;
+  return sum;
 }
-float hgt(vec2 p) {
-  float R = length(p);
-  return 21.0 * pow(max(ridge(p * 0.021 + vec2(5.3, 1.7)), 0.0), 1.7)
-    * smoothstep(56.0, 112.0, R) * (1.0 - 0.35 * smoothstep(150.0, 210.0, R));
+
+float peakHeight(vec2 p) {
+  float r = length(p);
+  return 21.0 * pow(max(ridgeNoise(p * 0.021 + vec2(4.7, 2.3)), 0.0), 1.7)
+    * smoothstep(56.0, 112.0, r) * (1.0 - 0.35 * smoothstep(150.0, 210.0, r));
 }
-vec3 night(vec3 d, float st) {
-  float az = atan(d.x, -d.z);
-  vec3 c = mix(vec3(0.003, 0.013, 0.018), vec3(0.001, 0.004, 0.009), smoothstep(0.0, 0.45, d.y)) * LOW;
-  vec3 au = aurora(d);
-  c += au * sqrt(max(au, 0.0)) * A * 0.25;
-  if (st > 0.5) {
-    vec2 ec = vec2(az - GATE, d.y - 0.145);
-    float er = length(ec);
-    float ringArc = exp(-pow((er - 0.135) / 0.0032, 2.0)) * smoothstep(0.03, 0.09, d.y);
-    float haloArc = exp(-pow((er - 0.135) / 0.024, 2.0)) * smoothstep(0.02, 0.08, d.y);
-    c += (vec3(1.15, 0.85, 0.26) * ringArc * 0.32 + vec3(0.12, 0.85, 0.52) * haloArc * 0.11) * A;
-    float mw = (d.y - 0.20) * 0.8 - az * 0.62 + 0.05 * sin(az * 9.0);
-    float band = exp(-mw * mw / 0.012) * (0.35 + 0.9 * vn(vec2(az * 22.0, d.y * 22.0)) * 1.6);
-    c += vec3(0.022, 0.048, 0.055) * band * 0.42 * LOW;
+
+vec3 celestialDome(vec3 dir, float detail) {
+  float az = atan(dir.x, -dir.z);
+  vec3 c = mix(vec3(0.003, 0.013, 0.018), vec3(0.001, 0.004, 0.009), smoothstep(0.0, 0.45, dir.y)) * uSkyGlow;
+  vec3 aur = emeraldCurtains(dir);
+  c += aur * sqrt(max(aur, 0.0)) * uAurora * 0.25;
+  if (detail > 0.5) {
+    vec2 eclPos = vec2(az - TORII_AZ, dir.y - 0.145);
+    float eclR = length(eclPos);
+    float coronaRing = exp(-pow((eclR - 0.135) / 0.0032, 2.0)) * smoothstep(0.03, 0.09, dir.y);
+    float coronaHalo = exp(-pow((eclR - 0.135) / 0.024, 2.0)) * smoothstep(0.02, 0.08, dir.y);
+    c += (vec3(1.15, 0.85, 0.26) * coronaRing * 0.32 + vec3(0.12, 0.85, 0.52) * coronaHalo * 0.11) * uAurora;
+    float rift = (dir.y - 0.20) * 0.8 - az * 0.62 + 0.05 * sin(az * 9.0);
+    float dust = exp(-rift * rift / 0.012) * (0.35 + 0.9 * vnoise(vec2(az * 22.0, dir.y * 22.0)) * 1.6);
+    c += vec3(0.022, 0.048, 0.055) * dust * 0.42 * uSkyGlow;
     for (int k = 0; k < 2; k++) {
-      float s = k == 0 ? 52.0 : 105.0;
-      vec2 g = vec2(az, d.y) * s, i = floor(g), f = fract(g) - 0.5;
-      float r = h2(i + float(k) * 31.0);
-      vec2 of = vec2(h2(i + 3.0), h2(i + 7.0)) * 0.6 - 0.3;
-      float px = s * 0.00075;
-      c += step((k == 0 ? 0.962 : 0.925) - 0.10 * band, r)
-        * exp(-dot(f - of, f - of) / (px * px * (k == 0 ? 2.0 : 1.1)))
-        * mix(vec3(0.55, 1.0, 0.88), vec3(1.15, 0.88, 0.45), step(0.75, h2(i + 11.0)))
-        * (k == 0 ? 0.64 : 0.32) * LOW * smoothstep(0.04, 0.14, d.y);
+      float scale = k == 0 ? 52.0 : 105.0;
+      vec2 grid = vec2(az, dir.y) * scale, id = floor(grid), f = fract(grid) - 0.5;
+      float rnd = hash21(id + float(k) * 31.0);
+      vec2 jitter = vec2(hash21(id + 3.0), hash21(id + 7.0)) * 0.6 - 0.3;
+      float px = scale * 0.00075;
+      c += step((k == 0 ? 0.962 : 0.925) - 0.10 * dust, rnd)
+        * exp(-dot(f - jitter, f - jitter) / (px * px * (k == 0 ? 2.0 : 1.1)))
+        * mix(vec3(0.55, 1.0, 0.88), vec3(1.15, 0.88, 0.45), step(0.75, hash21(id + 11.0)))
+        * (k == 0 ? 0.64 : 0.32) * uSkyGlow * smoothstep(0.04, 0.14, dir.y);
     }
   }
-  return c + vec3(0.003, 0.015, 0.018) * exp(-max(d.y, 0.0) * 15.0) * (LOW + 1.2 * A);
+  return c + vec3(0.003, 0.015, 0.018) * exp(-max(dir.y, 0.0) * 15.0) * (uSkyGlow + 1.2 * uAurora);
 }
-float away(float az) { return smoothstep(0.10, 0.34, abs(az - GATE)); }
-float coast(float az) {
-  return 46.0 + away(az) * (13.0 * (vn(vec2(az * 3.4 + 1.7, 1.3)) - 0.5) + 3.0 * (vn(vec2(az * 12.0, 4.0)) - 0.5));
+
+float gateClearance(float az) { return smoothstep(0.10, 0.34, abs(az - TORII_AZ)); }
+float shoreRadius(float az) {
+  return 46.0 + gateClearance(az) * (13.0 * (vnoise(vec2(az * 3.4 + 1.7, 1.3)) - 0.5) + 3.0 * (vnoise(vec2(az * 12.0, 4.0)) - 0.5));
 }
-vec3 land(vec3 ro, vec3 d, float st) {
-  vec3 c = night(d, st);
-  float az = atan(d.x, -d.z), sh = -ro.y / coast(az);
-  if (st > 0.5 && d.y < 0.20 && LOW > 0.36) {
-    float t = 54.0, dt = 2.4, pt = t;
+
+vec3 horizonScene(vec3 origin, vec3 dir, float detail) {
+  vec3 c = celestialDome(dir, detail);
+  float az = atan(dir.x, -dir.z), shoreY = -origin.y / shoreRadius(az);
+  if (detail > 0.5 && dir.y < 0.20 && uSkyGlow > 0.36) {
+    float t = 54.0, stepT = 2.4, prevT = t;
     bool hit = false;
     for (int i = 0; i < 36; i++) {
-      vec3 p = ro + d * t;
-      if (p.y < hgt(p.xz)) { hit = true; break; }
-      pt = t;
-      t += dt;
-      dt *= 1.022;
+      vec3 p = origin + dir * t;
+      if (p.y < peakHeight(p.xz)) { hit = true; break; }
+      prevT = t;
+      t += stepT;
+      stepT *= 1.022;
       if (p.y > 26.0) break;
     }
     if (hit) {
       for (int i = 0; i < 4; i++) {
-        float m = (pt + t) * 0.5;
-        vec3 p = ro + d * m;
-        if (p.y < hgt(p.xz)) t = m;
-        else pt = m;
+        float mid = (prevT + t) * 0.5;
+        vec3 p = origin + dir * mid;
+        if (p.y < peakHeight(p.xz)) t = mid;
+        else prevT = mid;
       }
-      vec3 p = ro + d * t;
-      float e = 0.28;
+      vec3 p = origin + dir * t;
+      float eps = 0.28;
       vec3 n = normalize(vec3(
-        hgt(p.xz - vec2(e, 0.0)) - hgt(p.xz + vec2(e, 0.0)),
-        2.0 * e,
-        hgt(p.xz - vec2(0.0, e)) - hgt(p.xz + vec2(0.0, e))
+        peakHeight(p.xz - vec2(eps, 0.0)) - peakHeight(p.xz + vec2(eps, 0.0)),
+        2.0 * eps,
+        peakHeight(p.xz - vec2(0.0, eps)) - peakHeight(p.xz + vec2(0.0, eps))
       ));
-      float snow = smoothstep(0.50, 0.72, n.y + 0.22 * vn(p.xz * 0.9) - 0.10 + 0.012 * p.y);
-      float mo = max(dot(n, normalize(vec3(-0.72, 0.42, 0.45))), 0.0);
-      vec3 al = mix(vec3(0.018, 0.032, 0.040), vec3(0.30, 0.52, 0.56), snow);
-      vec3 li = vec3(0.075, 0.15, 0.18) * mo * mo * 0.85 + vec3(0.0025, 0.007, 0.011)
-        + A * 0.44 * (vec3(0.025, 0.14, 0.085) * max(n.y, 0.0) + vec3(0.11, 0.075, 0.025) * max(n.x, 0.0));
-      vec3 m = al * li * LOW;
-      float fog = clamp(1.0 - exp(-max(t - 60.0, 0.0) / 150.0) * 0.96 + 0.35 * exp(-p.y * 0.55), 0.0, 1.0);
-      c = mix(m, vec3(0.0025, 0.012, 0.016) * (LOW + 0.9 * A), fog * 0.66);
+      float frostCap = smoothstep(0.50, 0.72, n.y + 0.22 * vnoise(p.xz * 0.9) - 0.10 + 0.012 * p.y);
+      float moonDiff = max(dot(n, normalize(vec3(-0.72, 0.42, 0.45))), 0.0);
+      vec3 albedo = mix(vec3(0.018, 0.032, 0.040), vec3(0.30, 0.52, 0.56), frostCap);
+      vec3 light = vec3(0.075, 0.15, 0.18) * moonDiff * moonDiff * 0.85 + vec3(0.0025, 0.007, 0.011)
+        + uAurora * 0.44 * (vec3(0.025, 0.14, 0.085) * max(n.y, 0.0) + vec3(0.11, 0.075, 0.025) * max(n.x, 0.0));
+      vec3 ridgeCol = albedo * light * uSkyGlow;
+      float mist = clamp(1.0 - exp(-max(t - 60.0, 0.0) / 150.0) * 0.96 + 0.35 * exp(-p.y * 0.55), 0.0, 1.0);
+      c = mix(ridgeCol, vec3(0.0025, 0.012, 0.016) * (uSkyGlow + 0.9 * uAurora), mist * 0.66);
     }
   }
-  float bank = sh + 0.0045 + 0.0030 * vn(vec2(az * 24.0, 3.0)) * (0.3 + 0.7 * away(az));
-  if (d.y < bank) c = vec3(0.014, 0.042, 0.052) * (LOW + 0.9 * A) * (0.45 + 0.65 * vn(vec2(az * 60.0, d.y * 900.0)));
+  float bank = shoreY + 0.0045 + 0.0030 * vnoise(vec2(az * 24.0, 3.0)) * (0.3 + 0.7 * gateClearance(az));
+  if (dir.y < bank) c = vec3(0.014, 0.042, 0.052) * (uSkyGlow + 0.9 * uAurora) * (0.45 + 0.65 * vnoise(vec2(az * 60.0, dir.y * 900.0)));
   for (int k = 0; k < 2; k++) {
-    float fr = k == 0 ? 110.0 : 72.0;
-    float hh = (k == 0 ? 0.022 : 0.035) * (0.40 + 0.95 * vn(vec2(az * (9.0 + 3.0 * float(k)), float(k) * 5.0)));
-    if (k == 1) hh *= smoothstep(0.05, 0.11, abs(az - GATE));
-    vec3 tc = mix(vec3(0.003, 0.012, 0.014), vec3(0.001, 0.003, 0.005), float(k) * 0.6) * (LOW + 0.8 * A);
-    float x = az * fr, i0 = floor(x);
+    float freq = k == 0 ? 110.0 : 72.0;
+    float hBase = (k == 0 ? 0.022 : 0.035) * (0.40 + 0.95 * vnoise(vec2(az * (9.0 + 3.0 * float(k)), float(k) * 5.0)));
+    if (k == 1) hBase *= smoothstep(0.05, 0.11, abs(az - TORII_AZ));
+    vec3 treeCol = mix(vec3(0.003, 0.012, 0.014), vec3(0.001, 0.003, 0.005), float(k) * 0.6) * (uSkyGlow + 0.8 * uAurora);
+    float x = az * freq, i0 = floor(x);
     for (int q = -1; q < 2; q++) {
-      float id = i0 + float(q), r = h2(vec2(id, float(k) * 7.0 + 2.0));
-      if (vn(vec2(id / fr * (13.0 + 4.0 * float(k)), float(k) * 9.0 + 2.0)) + 0.22 * (h2(vec2(id, 31.0)) - 0.5) < (k == 0 ? 0.38 : 0.48)) continue;
-      float Hh = hh * (0.42 + 0.95 * r), cx = (id + 0.5 + 0.5 * (h2(vec2(id, 9.0 + float(k))) - 0.5)) / fr;
-      float y = (d.y - sh - 0.002 - 0.0012 * float(1 - k)) / Hh, dx = abs(az - cx) / Hh;
-      if (y < 0.0 || y > 1.0 || Hh < 0.006) continue;
-      float sw = fract(y * 6.5 + r), w = (1.0 - y) * 0.30 * (0.55 + 0.60 * (1.0 - sw)) + 0.012, a = smoothstep(w, w - 0.055, dx);
-      vec3 b = tc + vec3(0.028, 0.085, 0.075) * (LOW * 0.35 + 0.65 * A) * smoothstep(0.55, 0.0, sw) * 0.55;
-      c = mix(c, b, a);
+      float id = i0 + float(q), r = hash21(vec2(id, float(k) * 7.0 + 2.0));
+      if (vnoise(vec2(id / freq * (13.0 + 4.0 * float(k)), float(k) * 9.0 + 2.0)) + 0.22 * (hash21(vec2(id, 31.0)) - 0.5) < (k == 0 ? 0.38 : 0.48)) continue;
+      float treeH = hBase * (0.42 + 0.95 * r), cx = (id + 0.5 + 0.5 * (hash21(vec2(id, 9.0 + float(k))) - 0.5)) / freq;
+      float y = (dir.y - shoreY - 0.002 - 0.0012 * float(1 - k)) / treeH, dx = abs(az - cx) / treeH;
+      if (y < 0.0 || y > 1.0 || treeH < 0.006) continue;
+      float tier = fract(y * 6.5 + r), w = (1.0 - y) * 0.30 * (0.55 + 0.60 * (1.0 - tier)) + 0.012, alpha = smoothstep(w, w - 0.055, dx);
+      vec3 shade = treeCol + vec3(0.028, 0.085, 0.075) * (uSkyGlow * 0.35 + 0.65 * uAurora) * smoothstep(0.55, 0.0, tier) * 0.55;
+      c = mix(c, shade, alpha);
     }
   }
-  vec2 q = vec2(az - GATE, d.y - sh - 0.0035) / 0.0125;
-  float aw = 0.09;
-  float pL = max(abs(q.x + 0.68) - 0.14, max(q.y - 2.15, -q.y));
-  float pR = max(abs(q.x - 0.68) - 0.14, max(q.y - 2.15, -q.y));
-  float topBeam = max(abs(q.x) - (1.42 + 0.16 * max(q.y - 2.05, 0.0)), max(q.y - 2.34, 2.06 - q.y));
-  float subBeam = max(abs(q.x) - 1.05, max(q.y - 1.66, 1.50 - q.y));
-  float centerPost = max(abs(q.x) - 0.11, max(q.y - 2.10, 1.62 - q.y));
-  float toriiDist = min(min(pL, pR), min(topBeam, min(subBeam, centerPost)));
-  float toriiMask = smoothstep(aw, -aw, toriiDist);
-  c = mix(c, vec3(0.004, 0.007, 0.008) * LOW, toriiMask);
+  vec2 q = vec2(az - TORII_AZ, dir.y - shoreY - 0.0035) / 0.0125;
+  float edgeW = 0.09;
+  float colL = max(abs(q.x + 0.68) - 0.14, max(q.y - 2.15, -q.y));
+  float colR = max(abs(q.x - 0.68) - 0.14, max(q.y - 2.15, -q.y));
+  float kasagi = max(abs(q.x) - (1.42 + 0.16 * max(q.y - 2.05, 0.0)), max(q.y - 2.34, 2.06 - q.y));
+  float nuki = max(abs(q.x) - 1.05, max(q.y - 1.66, 1.50 - q.y));
+  float gakuzuka = max(abs(q.x) - 0.11, max(q.y - 2.10, 1.62 - q.y));
+  float toriiSdf = min(min(colL, colR), min(kasagi, min(nuki, gakuzuka)));
+  float toriiMask = smoothstep(edgeW, -edgeW, toriiSdf);
+  c = mix(c, vec3(0.004, 0.007, 0.008) * uSkyGlow, toriiMask);
 
-  float runeL = exp(-pow((q.x + 0.68) / 0.045, 2.0)) * smoothstep(0.25, 0.45, q.y) * smoothstep(1.95, 1.75, q.y) * (0.5 + 0.5 * sin(q.y * 22.0 - T * 4.0));
-  float runeR = exp(-pow((q.x - 0.68) / 0.045, 2.0)) * smoothstep(0.25, 0.45, q.y) * smoothstep(1.95, 1.75, q.y) * (0.5 + 0.5 * sin(q.y * 22.0 - T * 4.0));
-  float crest = exp(-dot(q - vec2(0.0, 1.86), q - vec2(0.0, 1.86)) / 0.022);
-  float portalGlow = exp(-dot(q * vec2(0.85, 0.55) - vec2(0.0, 0.55), q * vec2(0.85, 0.55) - vec2(0.0, 0.55)) / 1.4);
-  c += WARM * (
-    vec3(0.16, 1.35, 0.72) * (runeL + runeR) * 0.95
-    + vec3(1.85, 1.25, 0.28) * crest * 1.15
-    + vec3(0.10, 0.85, 0.48) * portalGlow * 0.085
+  float glyphL = exp(-pow((q.x + 0.68) / 0.045, 2.0)) * smoothstep(0.25, 0.45, q.y) * smoothstep(1.95, 1.75, q.y) * (0.5 + 0.5 * sin(q.y * 22.0 - uTime * 4.0));
+  float glyphR = exp(-pow((q.x - 0.68) / 0.045, 2.0)) * smoothstep(0.25, 0.45, q.y) * smoothstep(1.95, 1.75, q.y) * (0.5 + 0.5 * sin(q.y * 22.0 - uTime * 4.0));
+  float emblem = exp(-dot(q - vec2(0.0, 1.86), q - vec2(0.0, 1.86)) / 0.022);
+  float aura = exp(-dot(q * vec2(0.85, 0.55) - vec2(0.0, 0.55), q * vec2(0.85, 0.55) - vec2(0.0, 0.55)) / 1.4);
+  c += uGatePower * (
+    vec3(0.16, 1.35, 0.72) * (glyphL + glyphR) * 0.95
+    + vec3(1.85, 1.25, 0.28) * emblem * 1.15
+    + vec3(0.10, 0.85, 0.48) * aura * 0.085
   );
   return c;
 }
-float vorDist(vec2 p) {
-  vec2 n = floor(p), f = fract(p), mg = vec2(0.0), mr = vec2(0.0);
-  float md = 9.0;
+
+float cellCrack(vec2 p) {
+  vec2 cell = floor(p), f = fract(p), bestG = vec2(0.0), bestV = vec2(0.0);
+  float minD = 9.0;
   for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {
-    vec2 g = vec2(float(i), float(j)), v = g + vec2(h2(n + g), h2(n + g + 17.0)) - f;
+    vec2 g = vec2(float(i), float(j)), v = g + vec2(hash21(cell + g), hash21(cell + g + 17.0)) - f;
     float d = dot(v, v);
-    if (d < md) { md = d; mr = v; mg = g; }
+    if (d < minD) { minD = d; bestV = v; bestG = g; }
   }
-  md = 9.0;
+  minD = 9.0;
   for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {
-    vec2 g = mg + vec2(float(i), float(j)), v = g + vec2(h2(n + g), h2(n + g + 17.0)) - f;
-    if (dot(mr - v, mr - v) > 1e-5) md = min(md, dot(0.5 * (mr + v), normalize(v - mr)));
+    vec2 g = bestG + vec2(float(i), float(j)), v = g + vec2(hash21(cell + g), hash21(cell + g + 17.0)) - f;
+    if (dot(bestV - v, bestV - v) > 1e-5) minD = min(minD, dot(0.5 * (bestV + v), normalize(v - bestV)));
   }
-  return md;
+  return minD;
 }
+
 void main() {
-  vec2 p = uv * 2.0 - 1.0;
-  vec3 d = normalize(CW_ + CU * p.x * ASP * TF + CV * (p.y - SHY) * TF);
-  if (d.y > -EYE.y / coast(atan(d.x, -d.z)) + 0.0045) {
-    o = vec4(clamp(land(EYE, d, 1.0), 0.0, 4.0), 1.0);
+  vec2 ndc = vUv * 2.0 - 1.0;
+  vec3 ray = normalize(uFwd + uRight * ndc.x * uAspect * uFovTan + uUp * (ndc.y - uHorizonShift) * uFovTan);
+  if (ray.y > -uCamPos.y / shoreRadius(atan(ray.x, -ray.z)) + 0.0045) {
+    fragColor = vec4(clamp(horizonScene(uCamPos, ray, 1.0), 0.0, 4.0), 1.0);
     return;
   }
-  float t = (EYE.y + 0.02) / max(-d.y, 1e-4);
-  vec2 g = (EYE + d * t).xz;
-  float R = length(g), far = exp(-t * 0.05), nr = exp(-t * 0.13);
-  vec2 n = (vec2(vn(g * 1.3), vn(g * 1.3 + 9.0)) - 0.5) * 0.040;
-  vec3 r = normalize(vec3(d.x + n.x * 0.6, -d.y + abs(n.y) * 0.35, d.z + n.y * 1.2));
-  float F = 0.06 + 0.80 * pow(max(1.0 - abs(d.y), 0.0), 4.0);
-  vec3 c = t > 62.0 ? vec3(0.014, 0.042, 0.052) * (LOW + 0.9 * A) * 0.6 : land(vec3(g.x, 0.0, g.y), r, 0.0) * F * (0.80 + 0.40 * vn(g * 0.8));
-  vec3 lit = vec3(0.028, 0.145, 0.12) * (0.12 + 0.9 * exp(-R * R * 0.30))
-    + vec3(0.020, 0.11, 0.065) * A
-    + vec3(0.18, 0.28, 0.16) * RA * exp(-pow((R - RING) / 0.9, 2.0));
-  float px = t * TF / 540.0 / max(-d.y, 0.10);
-  vec2 wv = vec2(vn(g * 7.0), vn(g * 7.0 + 4.0)) * 0.045;
-  float v1 = vorDist(g * 0.55 + wv);
-  float w1 = 0.0045 + px * 0.45;
-  float cr = exp(-pow(v1 / w1, 2.0)) * (0.0045 / w1 * 0.6 + 0.4) * (0.45 + 0.8 * vn(g * 5.0))
-    + 0.12 * exp(-v1 / 0.035) * vn(g * 16.0);
-  c += lit * cr * mix(0.38, 0.62, A) * nr;
+  float t = (uCamPos.y + 0.02) / max(-ray.y, 1e-4);
+  vec2 ground = (uCamPos + ray * t).xz;
+  float rad = length(ground), farFade = exp(-t * 0.05), nearFade = exp(-t * 0.13);
+  vec2 rippleN = (vec2(vnoise(ground * 1.3), vnoise(ground * 1.3 + 9.0)) - 0.5) * 0.040;
+  vec3 reflRay = normalize(vec3(ray.x + rippleN.x * 0.6, -ray.y + abs(rippleN.y) * 0.35, ray.z + rippleN.y * 1.2));
+  float fres = 0.06 + 0.80 * pow(max(1.0 - abs(ray.y), 0.0), 4.0);
+  vec3 c = t > 62.0
+    ? vec3(0.014, 0.042, 0.052) * (uSkyGlow + 0.9 * uAurora) * 0.6
+    : horizonScene(vec3(ground.x, 0.0, ground.y), reflRay, 0.0) * fres * (0.80 + 0.40 * vnoise(ground * 0.8));
 
-  float haloVis = smoothstep(0.5, 2.2, T) * (1.0 - smoothstep(10.5, 13.8, T));
-  if (haloVis > 0.01 && R < 3.6) {
-    float ang = atan(g.y, g.x);
-    float hexR = R / max(cos(mod(ang + T * 0.25, 1.0471975) - 0.5235988), 0.5);
-    float rOuter = 1.68 + 0.06 * BA * sin(PH * 3.14159);
-    float rInner = 1.24;
-    float line1 = exp(-pow((hexR - rOuter) / 0.014, 2.0));
-    float line2 = exp(-pow((R - rInner) / 0.010, 2.0));
-    float ticks = smoothstep(0.45, 0.95, cos(ang * 12.0 - T * 0.8)) * exp(-pow((R - 1.46) / 0.045, 2.0));
-    vec3 runeCol = mix(vec3(0.08, 0.95, 0.55), vec3(1.15, 0.82, 0.22), 0.5 + 0.5 * sin(ang * 3.0 + T));
-    c += runeCol * (line1 * 0.34 + line2 * 0.22 + ticks * 0.25) * haloVis * (1.0 + 0.85 * BA);
+  vec3 lit = vec3(0.028, 0.145, 0.12) * (0.12 + 0.9 * exp(-rad * rad * 0.30))
+    + vec3(0.020, 0.11, 0.065) * uAurora
+    + vec3(0.18, 0.28, 0.16) * uRippleAmp * exp(-pow((rad - uRippleR) / 0.9, 2.0));
+  float px = t * uFovTan / 540.0 / max(-ray.y, 0.10);
+  vec2 warp = vec2(vnoise(ground * 7.0), vnoise(ground * 7.0 + 4.0)) * 0.045;
+  float cDist = cellCrack(ground * 0.55 + warp);
+  float cWidth = 0.0045 + px * 0.45;
+  float cracks = exp(-pow(cDist / cWidth, 2.0)) * (0.0045 / cWidth * 0.6 + 0.4) * (0.45 + 0.8 * vnoise(ground * 5.0))
+    + 0.12 * exp(-cDist / 0.035) * vnoise(ground * 16.0);
+  c += lit * cracks * mix(0.38, 0.62, uAurora) * nearFade;
+
+  float sigilVis = smoothstep(0.4, 1.8, uTime) * (1.0 - smoothstep(9.6, 12.6, uTime));
+  if (sigilVis > 0.01 && rad < 3.6) {
+    float ang = atan(ground.y, ground.x);
+    float hexRad = rad / max(cos(mod(ang + uTime * 0.28, 1.0471975) - 0.5235988), 0.5);
+    float outerR = 1.68 + 0.06 * uPulseAmp * sin(uPulsePhase * 3.14159);
+    float innerR = 1.24;
+    float hexLine = exp(-pow((hexRad - outerR) / 0.014, 2.0));
+    float ringLine = exp(-pow((rad - innerR) / 0.010, 2.0));
+    float notches = smoothstep(0.45, 0.95, cos(ang * 12.0 - uTime * 0.85)) * exp(-pow((rad - 1.46) / 0.045, 2.0));
+    vec3 sigilCol = mix(vec3(0.08, 0.95, 0.55), vec3(1.15, 0.82, 0.22), 0.5 + 0.5 * sin(ang * 3.0 + uTime));
+    c += sigilCol * (hexLine * 0.34 + ringLine * 0.22 + notches * 0.25) * sigilVis * (1.0 + 0.85 * uPulseAmp);
   }
 
-  float rg = RING > 0.0 ? exp(-pow((R - RING + 0.10 * (vn(g * 3.0) - 0.5) * min(RING, 2.0)) / (0.016 + 0.013 * RING), 2.0))
-    * (0.25 + 1.5 * vn(g * 7.0 + 3.0)) * smoothstep(1.2, 4.2, t)
-    + 0.05 * exp(-max(RING - R, 0.0) / (0.5 + 0.12 * RING)) * step(R, RING) : 0.0;
-  c += rg * RA * mix(vec3(0.06, 0.34, 0.22), vec3(0.45, 0.30, 0.08), 0.35) * (0.55 + 0.9 * vn(g * 9.0) * far + 0.25 * (1.0 - far));
-  c += vec3(0.05, 0.24, 0.16) * exp(-R * R * 0.9) * 0.12 * RA;
-  float hh = max(CC.y, 0.0) + 0.22;
-  vec2 cg = g - CC.xz;
-  c += GLOW * (lit * cr * 0.85 + vec3(1.15, 0.72, 0.18) * cr * 0.032) * hh * hh / (dot(cg, cg) * 1.4 + hh * hh) / (0.6 + hh);
-  o = vec4(clamp(c, 0.0, 4.0), 1.0);
+  float wave = uRippleR > 0.0
+    ? exp(-pow((rad - uRippleR + 0.10 * (vnoise(ground * 3.0) - 0.5) * min(uRippleR, 2.0)) / (0.016 + 0.013 * uRippleR), 2.0))
+      * (0.25 + 1.5 * vnoise(ground * 7.0 + 3.0)) * smoothstep(1.2, 4.2, t)
+      + 0.05 * exp(-max(uRippleR - rad, 0.0) / (0.5 + 0.12 * uRippleR)) * step(rad, uRippleR)
+    : 0.0;
+  c += wave * uRippleAmp * mix(vec3(0.06, 0.34, 0.22), vec3(0.45, 0.30, 0.08), 0.35) * (0.55 + 0.9 * vnoise(ground * 9.0) * farFade + 0.25 * (1.0 - farFade));
+  c += vec3(0.05, 0.24, 0.16) * exp(-rad * rad * 0.9) * 0.12 * uRippleAmp;
+
+  float alt = max(uPrismPos.y, 0.0) + 0.22;
+  vec2 delta = ground - uPrismPos.xz;
+  c += uPrismGlow * (lit * cracks * 0.85 + vec3(1.15, 0.72, 0.18) * cracks * 0.032) * alt * alt / (dot(delta, delta) * 1.4 + alt * alt) / (0.6 + alt);
+  fragColor = vec4(clamp(c, 0.0, 4.0), 1.0);
 }`;
 
-    const GEM_FS = `#version 300 es
+    const PRISM_FS = `#version 300 es
 precision highp float;
-in vec2 uv;
-uniform vec3 EYE, CW_, CU, CV, CC;
-uniform mat3 CR;
-uniform float ASP, TF, SHY, HI, SOL, MK;
-uniform vec4 PL[30];
-out vec4 o;
-${NOISE}
+in vec2 vUv;
+uniform vec3 uCamPos, uFwd, uRight, uUp, uPrismPos;
+uniform mat3 uPrismRot;
+uniform float uAspect, uFovTan, uHorizonShift, uCoreGlow, uPhaseSplit, uReflScale;
+uniform vec4 uPlanes[30];
+out vec4 fragColor;
+${GLSL_NOISE}
 const float PI = 3.14159265;
-vec3 env(vec3 d) {
-  float a = atan(d.x, d.z);
-  vec3 c = mix(vec3(0.004, 0.016, 0.022), vec3(0.016, 0.055, 0.068), smoothstep(-0.5, 0.9, d.y));
-  c += vec3(0.08, 1.05, 0.58) * 0.62 * exp(-pow((a + 1.15 + 0.35 * d.y) / 0.20, 2.0)) * smoothstep(-0.35, 0.5, d.y);
-  c += vec3(0.95, 0.72, 0.22) * 0.58 * exp(-pow((a - 1.75 - 0.3 * d.y) / 0.24, 2.0)) * smoothstep(-0.6, 0.3, d.y);
+
+vec3 crystalEnv(vec3 dir) {
+  float a = atan(dir.x, dir.z);
+  vec3 c = mix(vec3(0.004, 0.016, 0.022), vec3(0.016, 0.055, 0.068), smoothstep(-0.5, 0.9, dir.y));
+  c += vec3(0.08, 1.05, 0.58) * 0.62 * exp(-pow((a + 1.15 + 0.35 * dir.y) / 0.20, 2.0)) * smoothstep(-0.35, 0.5, dir.y);
+  c += vec3(0.95, 0.72, 0.22) * 0.58 * exp(-pow((a - 1.75 - 0.3 * dir.y) / 0.24, 2.0)) * smoothstep(-0.6, 0.3, dir.y);
   c += vec3(0.16, 0.85, 0.95) * 0.50 * exp(-pow((abs(a) - 2.75) / 0.16, 2.0));
-  c += vec3(0.85, 1.1, 1.0) * 3.0 * smoothstep(0.955, 0.985, dot(d, normalize(vec3(-0.45, 0.80, 0.42))));
+  c += vec3(0.85, 1.1, 1.0) * 3.0 * smoothstep(0.955, 0.985, dot(dir, normalize(vec3(-0.45, 0.80, 0.42))));
   return c;
 }
-vec3 bud(vec3 p) {
+
+vec3 innerSeed(vec3 p) {
   float f = atan(p.z, p.x), r = length(p.xz);
-  vec3 s = vec3(0.0);
+  vec3 acc = vec3(0.0);
   for (int k = 0; k < 3; k++) {
-    float h = (p.y + 0.29) / (k == 0 ? 0.40 : k == 1 ? 0.44 : 0.47);
+    float h = (p.y + 0.28) / (k == 0 ? 0.39 : k == 1 ? 0.43 : 0.46);
     if (h <= 0.0 || h >= 1.0) continue;
-    float R = 0.100 * (k == 0 ? 1.0 : k == 1 ? 0.70 : 0.40) * pow(max(sin(PI * pow(h, 0.62)), 0.0), 0.8);
+    float rad = 0.096 * (k == 0 ? 1.0 : k == 1 ? 0.70 : 0.40) * pow(max(sin(PI * pow(h, 0.62)), 0.0), 0.8);
     float g = abs(fract((f + float(k) * 0.52) / (2.0 * PI) * 6.0) - 0.5) * 2.0;
-    float d = (r - R * (1.0 - 0.10 * g * g)) / 0.009;
-    float vein = exp(-pow(g / 0.075, 2.0)) * 0.55 + exp(-pow((g - 0.98) / 0.06, 2.0)) * 1.5;
-    s += mix(vec3(1.75, 0.88, 0.18), vec3(1.9, 1.38, 0.62), h) * exp(-d * d) * (0.04 + vein) * (k == 0 ? 0.65 : 0.98);
+    float d = (r - rad * (1.0 - 0.10 * g * g)) / 0.009;
+    float rib = exp(-pow(g / 0.075, 2.0)) * 0.55 + exp(-pow((g - 0.98) / 0.06, 2.0)) * 1.5;
+    acc += mix(vec3(1.75, 0.88, 0.18), vec3(1.9, 1.38, 0.62), h) * exp(-d * d) * (0.04 + rib) * (k == 0 ? 0.65 : 0.98);
   }
   vec3 q = p - vec3(0.0, -0.13, 0.0);
-  s += vec3(1.9, 1.15, 0.30) * 0.95 * exp(-dot(q * vec3(1.0, 0.45, 1.0), q * vec3(1.0, 0.45, 1.0)) / 0.0014);
-  return s;
+  acc += vec3(1.9, 1.15, 0.30) * 0.95 * exp(-dot(q * vec3(1.0, 0.45, 1.0), q * vec3(1.0, 0.45, 1.0)) / 0.0014);
+  return acc;
 }
-bool enter(vec3 ro, vec3 rd, out float t, out int id) {
-  float a = -1e9, b = 1e9;
-  id = -1;
+
+bool rayEntry(vec3 ro, vec3 rd, out float tHit, out int faceId) {
+  float tNear = -1e9, tFar = 1e9;
+  faceId = -1;
   for (int i = 0; i < 30; i++) {
-    float s = dot(PL[i].xyz, rd), e = PL[i].w - dot(PL[i].xyz, ro);
-    if (abs(s) < 1e-6) { if (e < 0.0) return false; continue; }
-    e /= s;
-    if (s < 0.0) { if (e > a) { a = e; id = i; } }
-    else b = min(b, e);
+    float denom = dot(uPlanes[i].xyz, rd);
+    float numer = uPlanes[i].w - dot(uPlanes[i].xyz, ro);
+    if (abs(denom) < 1e-6) { if (numer < 0.0) return false; continue; }
+    float t = numer / denom;
+    if (denom < 0.0) { if (t > tNear) { tNear = t; faceId = i; } }
+    else tFar = min(tFar, t);
   }
-  t = a;
-  return a < b && a > 0.0;
+  tHit = tNear;
+  return tNear < tFar && tNear > 0.0;
 }
-void leave(vec3 ro, vec3 rd, out float t, out int id) {
-  t = 1e9; id = 0;
+
+void rayExit(vec3 ro, vec3 rd, out float tOut, out int faceId) {
+  tOut = 1e9; faceId = 0;
   for (int i = 0; i < 30; i++) {
-    float s = dot(PL[i].xyz, rd);
-    if (s > 1e-6) {
-      float e = (PL[i].w - dot(PL[i].xyz, ro)) / s;
-      if (e < t) { t = e; id = i; }
+    float denom = dot(uPlanes[i].xyz, rd);
+    if (denom > 1e-6) {
+      float t = (uPlanes[i].w - dot(uPlanes[i].xyz, ro)) / denom;
+      if (t < tOut) { tOut = t; faceId = i; }
     }
   }
-  t = max(t, 0.0);
+  tOut = max(tOut, 0.0);
 }
-float edge(vec3 p, int id) {
-  float m = 1.0;
-  vec3 nid = PL[id].xyz;
+
+float bevelDist(vec3 p, int id) {
+  float minD = 1.0;
+  vec3 n0 = uPlanes[id].xyz;
   for (int i = 0; i < 30; i++) if (i != id) {
-    float c = dot(PL[i].xyz, nid);
-    m = min(m, (PL[i].w - dot(PL[i].xyz, p)) / sqrt(max(1.0 - c * c, 1e-4)));
+    float c = dot(uPlanes[i].xyz, n0);
+    minD = min(minD, (uPlanes[i].w - dot(uPlanes[i].xyz, p)) / sqrt(max(1.0 - c * c, 1e-4)));
   }
-  return m;
+  return minD;
 }
-float fres(float c, float n) {
-  float r = (n - 1.0) / (n + 1.0);
-  r *= r;
-  return r + (1.0 - r) * pow(max(1.0 - clamp(c, 0.0, 1.0), 0.0), 5.0);
+
+float fresnelTerm(float cosTheta, float ior) {
+  float r0 = (ior - 1.0) / (ior + 1.0);
+  r0 *= r0;
+  return r0 + (1.0 - r0) * pow(max(1.0 - clamp(cosTheta, 0.0, 1.0), 0.0), 5.0);
 }
-vec3 inside(vec3 p, vec3 d, float ior, float jt) {
-  vec3 c = vec3(0.0), T = vec3(1.0);
-  for (int b = 0; b < 2; b++) {
-    float t; int id;
-    leave(p, d, t, id);
-    int M = b == 0 ? 18 : 10;
-    float st = t / float(M);
+
+vec3 traceInternal(vec3 p, vec3 dir, float ior, float jitter) {
+  vec3 accum = vec3(0.0), trans = vec3(1.0);
+  for (int bounce = 0; bounce < 2; bounce++) {
+    float span; int faceId;
+    rayExit(p, dir, span, faceId);
+    int steps = bounce == 0 ? 18 : 10;
+    float dt = span / float(steps);
     for (int i = 0; i < 18; i++) {
-      if (i >= M) break;
-      vec3 q = p + d * (float(i) + jt) * st;
-      c += T * bud(q) * st * 10.5 * HI;
+      if (i >= steps) break;
+      vec3 samplePos = p + dir * (float(i) + jitter) * dt;
+      accum += trans * innerSeed(samplePos) * dt * 10.5 * uCoreGlow;
     }
-    p += d * t;
-    T *= exp(-t * vec3(1.6, 0.28, 0.42));
-    vec3 n = PL[id].xyz;
-    float e = edge(p, id);
-    c += T * vec3(0.22, 0.92, 0.65) * (0.18 * exp(-pow(e / 0.0036, 2.0)) + 0.036 * exp(-e / 0.022));
-    vec3 r = refract(d, -n, ior);
-    float F = 1.0;
-    if (dot(r, r) > 0.01) {
-      F = fres(dot(r, n), ior);
-      c += T * (1.0 - F) * env(CR * r);
+    p += dir * span;
+    trans *= exp(-span * vec3(1.6, 0.28, 0.42));
+    vec3 n = uPlanes[faceId].xyz;
+    float bev = bevelDist(p, faceId);
+    accum += trans * vec3(0.22, 0.92, 0.65) * (0.18 * exp(-pow(bev / 0.0036, 2.0)) + 0.036 * exp(-bev / 0.022));
+    vec3 refr = refract(dir, -n, ior);
+    float f = 1.0;
+    if (dot(refr, refr) > 0.01) {
+      f = fresnelTerm(dot(refr, n), ior);
+      accum += trans * (1.0 - f) * crystalEnv(uPrismRot * refr);
     }
-    T *= F * 0.95;
-    if (max(T.r, max(T.g, T.b)) < 0.03) break;
-    d = reflect(d, -n);
+    trans *= f * 0.95;
+    if (max(trans.r, max(trans.g, trans.b)) < 0.03) break;
+    dir = reflect(dir, -n);
     p -= n * 1e-4;
   }
-  return c;
+  return accum;
 }
-vec4 shade(vec3 ro, vec3 rd, float jt) {
-  vec3 a = transpose(CR) * (ro - CC), d = transpose(CR) * rd;
+
+vec4 shadePrism(vec3 ro, vec3 rd, float jitter) {
+  vec3 a = transpose(uPrismRot) * (ro - uPrismPos);
+  vec3 d = transpose(uPrismRot) * rd;
   float b = dot(a, d);
   if (b * b - dot(a, a) + 0.54 < 0.0) return vec4(0.0);
   float t; int id;
-  if (!enter(a, d, t, id) || (CR * (a + d * t) + CC).y <= -0.021) return vec4(0.0);
-  vec3 p = a + d * t, n = PL[id].xyz;
-  float F = fres(-dot(d, n), 1.33), e = edge(p, id);
-  vec3 q = p - n * 1e-4;
-  vec3 c = inside(q, refract(d, n, 1.0 / 1.33), 1.33, jt);
-  c = c * (1.0 - F) + env(CR * reflect(d, n)) * F * 2.1;
-  c += vec3(0.32, 0.98, 0.72) * (0.48 * exp(-pow(e / 0.003, 2.0)) + 0.10 * exp(-e / 0.012));
-  float k0 = smoothstep(0.06, -0.06, p.y - SOL);
-  c += vec3(0.35, 1.05, 0.68) * 0.65 * exp(-pow((p.y - SOL) / 0.035, 2.0));
-  return vec4(c * k0, k0 * 0.95);
+  if (!rayEntry(a, d, t, id) || (uPrismRot * (a + d * t) + uPrismPos).y <= -0.021) return vec4(0.0);
+  vec3 p = a + d * t, n = uPlanes[id].xyz;
+  float f = fresnelTerm(-dot(d, n), 1.33), bev = bevelDist(p, id);
+  vec3 entryPt = p - n * 1e-4;
+  vec3 c = traceInternal(entryPt, refract(d, n, 1.0 / 1.33), 1.33, jitter);
+  c = c * (1.0 - f) + crystalEnv(uPrismRot * reflect(d, n)) * f * 2.1;
+  c += vec3(0.32, 0.98, 0.72) * (0.48 * exp(-pow(bev / 0.003, 2.0)) + 0.10 * exp(-bev / 0.012));
+  float mask = smoothstep(0.06, -0.06, p.y - uPhaseSplit);
+  c += vec3(0.35, 1.05, 0.68) * 0.65 * exp(-pow((p.y - uPhaseSplit) / 0.035, 2.0));
+  return vec4(c * mask, mask * 0.95);
 }
+
 void main() {
-  vec2 p = uv * 2.0 - 1.0;
-  vec3 d = normalize(CW_ + CU * p.x * ASP * TF + CV * (p.y - SHY) * TF);
-  float jt = (h2(gl_FragCoord.xy) + 0.5) * 0.5;
-  vec4 h = shade(EYE, d, jt);
-  if (h.a <= 0.0 && d.y < 0.0) {
-    vec3 g = EYE + d * ((EYE.y + 0.02) / -d.y);
-    vec2 rn = (vec2(h2(gl_FragCoord.xy + 31.0), h2(gl_FragCoord.yx + 57.0)) - 0.5) * 0.020;
-    vec3 r = normalize(vec3(d.x + rn.x, -d.y, d.z + rn.y));
-    h = shade(g + vec3(0.0, 1e-4, 0.0), r, jt) * vec4(vec3(MK), MK);
+  vec2 ndc = vUv * 2.0 - 1.0;
+  vec3 ray = normalize(uFwd + uRight * ndc.x * uAspect * uFovTan + uUp * (ndc.y - uHorizonShift) * uFovTan);
+  float jitter = (hash21(gl_FragCoord.xy) + 0.5) * 0.5;
+  vec4 hit = shadePrism(uCamPos, ray, jitter);
+  if (hit.a <= 0.0 && ray.y < 0.0) {
+    vec3 g = uCamPos + ray * ((uCamPos.y + 0.02) / -ray.y);
+    vec2 rn = (vec2(hash21(gl_FragCoord.xy + 31.0), hash21(gl_FragCoord.yx + 57.0)) - 0.5) * 0.020;
+    vec3 refl = normalize(vec3(ray.x + rn.x, -ray.y, ray.z + rn.y));
+    hit = shadePrism(g + vec3(0.0, 1e-4, 0.0), refl, jitter) * vec4(vec3(uReflScale), uReflScale);
   }
-  o = clamp(h * vec4(vec3(0.58), 1.0), vec4(0.0), vec4(2.5));
+  fragColor = clamp(hit * vec4(vec3(0.58), 1.0), vec4(0.0), vec4(2.5));
 }`;
 
-    const ICE_VS = `#version 300 es
-layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aNorm;
-layout(location = 2) in vec2 aSU;
-layout(location = 3) in vec4 aMeta;
-layout(location = 4) in vec4 iF0;
-layout(location = 5) in vec4 iF1;
-uniform vec3 EYE, CW_, CU, CV, HP;
-uniform float ASP, TF, SHY, T, GROW, BA, PH, HI, MIR, RING;
-uniform int FIELD;
-uniform vec4 POSE[28];
-out vec3 P, N, Q;
-out vec2 su;
-flat out vec4 inf;
-flat out vec4 lit;
-flat out float pt;
-vec3 rotAxis(vec3 v, vec3 k, float a) {
-  float c = cos(a), s = sin(a);
-  return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+    const LOTUS_VS = `#version 300 es
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aSurfUV;
+layout(location = 3) in vec4 aPartMeta;
+layout(location = 4) in vec4 iFieldPose;
+layout(location = 5) in vec4 iFieldTime;
+
+uniform vec3 uCamPos, uFwd, uRight, uUp, uHeartPos;
+uniform float uAspect, uFovTan, uHorizonShift, uTime, uBloomGrow, uPulseAmp, uPulsePhase, uHeartGlow, uMirrorAmt, uRippleR;
+uniform int uIsField;
+uniform vec4 uPartPose[32];
+
+out vec3 vWorldPos, vWorldNorm, vLocalPos;
+out vec2 vSurfUV;
+flat out vec4 vState;
+flat out vec4 vFieldTint;
+flat out float vPartId;
+
+vec3 rotateAroundAxis(vec3 v, vec3 axis, float angle) {
+  float c = cos(angle), s = sin(angle);
+  return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
 }
+
 void main() {
-  int p = int(aMeta.x);
-  bool hot = aMeta.y > 0.5;
-  vec4 po = POSE[p];
-  vec3 q = aPos, n = aNorm;
-  if (!hot) {
-    vec3 k = vec3(-sin(po.x), 0.0, cos(po.x));
-    vec3 o = vec3(0.0, 0.03, 0.0);
-    q = rotAxis(q - o, k, po.y) + o;
-    n = rotAxis(n, k, po.y);
+  int idx = int(aPartMeta.x);
+  bool isCore = aPartMeta.y > 0.5;
+  vec4 pose = uPartPose[idx];
+  vec3 q = aPosition, n = aNormal;
+  if (!isCore) {
+    vec3 hinge = vec3(-sin(pose.x), 0.0, cos(pose.x));
+    vec3 pivot = vec3(0.0, 0.03, 0.0);
+    q = rotateAroundAxis(q - pivot, hinge, pose.y) + pivot;
+    n = rotateAroundAxis(n, hinge, pose.y);
   }
-  float gw = GROW, TT = T, hi = HI, ba = BA;
-  vec3 hp = HP;
-  lit = vec4(1.0, 1.0, 1.0, -99.0);
-  if (FIELD == 1) {
-    float w = (T - iF1.x) / 1.75;
-    if (w < 0.0 || T - iF1.y > 3.0) {
+  float grow = uBloomGrow, tLocal = uTime, glow = uHeartGlow, pulse = uPulseAmp;
+  vec3 heart = uHeartPos;
+  vFieldTint = vec4(1.0, 1.0, 1.0, -99.0);
+  if (uIsField == 1) {
+    float w = (uTime - iFieldTime.x) / 1.65;
+    if (w < 0.0 || uTime - iFieldTime.y > 2.8) {
       gl_Position = vec4(9.0, 9.0, 9.0, 1.0);
       return;
     }
     w = min(w, 1.0);
-    gw = 2.25 * w * (1.6 - 0.6 * w);
-    TT = T - iF1.y + 9.85;
-    hp = vec3(0.0, 0.24, 0.0);
-    ba = 0.0;
-    hi = 0.95;
+    grow = 2.25 * w * (1.6 - 0.6 * w);
+    tLocal = uTime - iFieldTime.y + ${DISSOLVE_T.toFixed(2)};
+    heart = vec3(0.0, 0.24, 0.0);
+    pulse = 0.0;
+    glow = 0.95;
   }
-  float r = length(q - hp);
-  float sh = ba * exp(-pow((r - PH * 1.55) / 0.14, 2.0));
-  Q = q;
-  q += normalize(q - hp + 1e-4) * sh * 0.032;
-  inf = vec4(gw - aMeta.z, TT - 9.85 - aMeta.w, hot ? 1.0 : 0.0, hi);
-  if (FIELD == 1) {
-    float cy = cos(iF0.w), sy = sin(iF0.w);
-    mat3 Y = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy);
-    q = Y * q * iF0.z + vec3(iF0.x, 0.0, iF0.y);
-    n = Y * n;
-    float R = length(iF0.xy);
-    float gap = exp(-iF0.x * iF0.x / 1.1) * exp(-max(-iF0.y - 2.0, 0.0) / 5.0);
-    vec3 tcol = mix(vec3(0.68, 1.05, 0.88), vec3(1.06, 0.98, 0.72), iF1.z);
-    lit = vec4(
-      tcol * mix(0.85, 0.52, smoothstep(4.0, 22.0, R)) * (1.0 - 0.45 * gap)
-        * (1.0 + (T > 7.6 ? 0.7 : 1.35) * exp(-pow((R - RING) / (0.5 + 0.10 * R), 2.0))),
-      clamp((RING - R) / (0.5 + 0.10 * R), -50.0, 50.0)
+  float distHeart = length(q - heart);
+  float shock = pulse * exp(-pow((distHeart - uPulsePhase * 1.55) / 0.14, 2.0));
+  vLocalPos = q;
+  q += normalize(q - heart + 1e-4) * shock * 0.032;
+  vState = vec4(grow - aPartMeta.z, tLocal - ${DISSOLVE_T.toFixed(2)} - aPartMeta.w, isCore ? 1.0 : 0.0, glow);
+  if (uIsField == 1) {
+    float cy = cos(iFieldPose.w), sy = sin(iFieldPose.w);
+    mat3 rotY = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy);
+    q = rotY * q * iFieldPose.z + vec3(iFieldPose.x, 0.0, iFieldPose.y);
+    n = rotY * n;
+    float R = length(iFieldPose.xy);
+    float lane = exp(-iFieldPose.x * iFieldPose.x / 1.1) * exp(-max(-iFieldPose.y - 2.0, 0.0) / 5.0);
+    vec3 tintCol = mix(vec3(0.68, 1.05, 0.88), vec3(1.06, 0.98, 0.72), iFieldTime.z);
+    vFieldTint = vec4(
+      tintCol * mix(0.85, 0.52, smoothstep(4.0, 22.0, R)) * (1.0 - 0.45 * lane)
+        * (1.0 + (uTime > 7.0 ? 0.7 : 1.35) * exp(-pow((R - uRippleR) / (0.5 + 0.10 * R), 2.0))),
+      clamp((uRippleR - R) / (0.5 + 0.10 * R), -50.0, 50.0)
     );
   }
-  P = q;
-  N = n;
-  su = aSU;
-  pt = aMeta.x;
-  if (MIR > 0.0) q.y = -0.04 - q.y;
-  vec3 d = q - EYE;
-  float z = dot(d, CW_);
+  vWorldPos = q;
+  vWorldNorm = n;
+  vSurfUV = aSurfUV;
+  vPartId = aPartMeta.x;
+  if (uMirrorAmt > 0.0) q.y = -0.04 - q.y;
+  vec3 rel = q - uCamPos;
+  float z = dot(rel, uFwd);
   if (z < 0.4) { gl_Position = vec4(9.0, 9.0, 9.0, 1.0); return; }
-  float zn = 0.2, zf = 180.0;
-  float zc = (z * (zf + zn) - 2.0 * zf * zn) / (zf - zn);
-  gl_Position = vec4(dot(d, CU) / (ASP * TF), dot(d, CV) / TF + SHY * z, zc, z);
+  float zNear = 0.2, zFar = 180.0;
+  float zClip = (z * (zFar + zNear) - 2.0 * zFar * zNear) / (zFar - zNear);
+  gl_Position = vec4(dot(rel, uRight) / (uAspect * uFovTan), dot(rel, uUp) / uFovTan + uHorizonShift * z, zClip, z);
 }`;
 
-    const ICE_FS = `#version 300 es
+    const LOTUS_FS = `#version 300 es
 precision highp float;
-in vec3 P, N, Q;
-in vec2 su;
-flat in vec4 inf;
-flat in vec4 lit;
-flat in float pt;
-out vec4 o;
-uniform vec3 EYE, HP;
-uniform float T, MIR, A, LOW, BA, PH;
-${NOISE}
-const vec3 KEY = normalize(vec3(-0.55, 0.75, 0.50));
-vec3 env(vec3 r) {
+in vec3 vWorldPos, vWorldNorm, vLocalPos;
+in vec2 vSurfUV;
+flat in vec4 vState;
+flat in vec4 vFieldTint;
+flat in float vPartId;
+out vec4 fragColor;
+
+uniform vec3 uCamPos, uHeartPos;
+uniform float uTime, uMirrorAmt, uAurora, uSkyGlow, uPulseAmp, uPulsePhase;
+${GLSL_NOISE}
+const vec3 SUN_KEY = normalize(vec3(-0.50, 0.78, 0.48));
+
+vec3 petalEnv(vec3 r) {
   vec3 c = mix(vec3(0.004, 0.016, 0.022), vec3(0.020, 0.068, 0.075), smoothstep(-0.2, 0.9, r.y));
-  c += vec3(0.85, 1.35, 1.1) * smoothstep(0.90, 0.985, dot(r, KEY));
-  c += A * (vec3(0.05, 0.95, 0.52) * exp(-pow((r.y - 0.42 + 0.18 * sin(r.x * 5.0)) / 0.16, 2.0))
+  c += vec3(0.85, 1.35, 1.1) * smoothstep(0.90, 0.985, dot(r, SUN_KEY));
+  c += uAurora * (vec3(0.05, 0.95, 0.52) * exp(-pow((r.y - 0.42 + 0.18 * sin(r.x * 5.0)) / 0.16, 2.0))
     + vec3(0.88, 0.65, 0.18) * exp(-pow((r.y - 0.75) / 0.16, 2.0))) * 0.75 * smoothstep(0.5, -0.6, r.z);
   return c;
 }
+
 void main() {
-  vec3 eye = EYE;
-  if (MIR > 0.0) eye.y = -0.04 - eye.y;
-  vec3 dv = eye - P;
-  if (dot(dv, dv) < 1e-6) discard;
-  vec3 V = normalize(dv);
-  bool hot = inf.z > 0.5;
-  float s = su.x, u = abs(su.y);
-  float near = min(u, min(abs(u - 0.55), 0.5));
-  float left = hot ? inf.x - s : inf.x - (0.72 * s + 0.55 * near);
-  float fw = max(fwidth(left), 1e-4);
-  if (left < 0.0) discard;
-  float age = inf.y - (1.0 - s) * 0.6 - 0.10 * sin(s * 17.0 + pt * 2.1) * cos(su.y * 5.0 + pt);
-  float n1 = vn(vec2(s * 26.0, su.y * 9.0) + pt * 7.0);
-  float n2 = vn(vec2(s * 70.0, su.y * 26.0) + pt * 3.0);
-  float keep = 1.0 - smoothstep(-0.02, 0.26, age + 0.22 * (n2 - 0.5));
-  if (keep <= 0.0 || P.y < -0.02) discard;
-  vec3 nRaw = N + 0.08 * (vec3(n1, n2, n1 * 0.5) - 0.5);
-  if (dot(nRaw, nRaw) < 1e-6) discard;
-  vec3 Nn = normalize(nRaw);
-  if (dot(Nn, V) < 0.0) Nn = -Nn;
-  float cs = clamp(dot(Nn, V), 0.0, 1.0);
-  float Fr = 0.04 + 0.96 * pow(max(1.0 - cs, 0.0), 4.5);
-  vec3 R = reflect(-V, Nn), c;
-  float a;
-  float r = length(Q - HP);
-  float sp = pow(max(dot(R, KEY), 0.0), 90.0) * 4.0;
-  if (hot) {
-    c = mix(vec3(1.65, 0.72, 0.14), vec3(2.0, 1.48, 0.65), s) * (0.35 + 0.60 * inf.w) * (0.35 + 0.65 * cs) + Fr * env(R);
-    a = 0.94;
+  vec3 eye = uCamPos;
+  if (uMirrorAmt > 0.0) eye.y = -0.04 - eye.y;
+  vec3 toEye = eye - vWorldPos;
+  if (dot(toEye, toEye) < 1e-6) discard;
+  vec3 V = normalize(toEye);
+  bool isCore = vState.z > 0.5;
+  float s = vSurfUV.x, u = abs(vSurfUV.y);
+  float ribDist = min(u, min(abs(u - 0.55), 0.5));
+  float prog = isCore ? vState.x - s : vState.x - (0.72 * s + 0.55 * ribDist);
+  float aa = max(fwidth(prog), 1e-4);
+  if (prog < 0.0) discard;
+
+  float age = vState.y - (1.0 - s) * 0.55 - 0.09 * sin(s * 17.0 + vPartId * 2.1) * cos(vSurfUV.y * 5.0 + vPartId);
+  float nCoarse = vnoise(vec2(s * 26.0, vSurfUV.y * 9.0) + vPartId * 7.0);
+  float nFine = vnoise(vec2(s * 70.0, vSurfUV.y * 26.0) + vPartId * 3.0);
+  float retain = 1.0 - smoothstep(-0.02, 0.25, age + 0.22 * (nFine - 0.5));
+  if (retain <= 0.0 || vWorldPos.y < -0.02) discard;
+
+  vec3 nPerturb = vWorldNorm + 0.08 * (vec3(nCoarse, nFine, nCoarse * 0.5) - 0.5);
+  if (dot(nPerturb, nPerturb) < 1e-6) discard;
+  vec3 N = normalize(nPerturb);
+  if (dot(N, V) < 0.0) N = -N;
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+  float fres = 0.04 + 0.96 * pow(max(1.0 - ndv, 0.0), 4.5);
+  vec3 R = reflect(-V, N), col;
+  float alpha;
+  float dHeart = length(vLocalPos - uHeartPos);
+  float spec = pow(max(dot(R, SUN_KEY), 0.0), 90.0) * 4.0;
+
+  if (isCore) {
+    col = mix(vec3(1.65, 0.72, 0.14), vec3(2.0, 1.48, 0.65), s) * (0.35 + 0.60 * vState.w) * (0.35 + 0.65 * ndv) + fres * petalEnv(R);
+    alpha = 0.94;
   } else {
-    float ed = max(1.0 - u, 0.0);
-    float fr = clamp(
-      smoothstep(0.56, 1.08, s + 0.30 * u * s + 0.45 * (n1 * 0.6 + n2 * 0.4 - 0.5)) * 0.92
-      + 0.62 * smoothstep(0.14, 0.0, ed + 0.05 * (n2 - 0.5))
+    float edge = max(1.0 - u, 0.0);
+    float rime = clamp(
+      smoothstep(0.56, 1.08, s + 0.30 * u * s + 0.45 * (nCoarse * 0.6 + nFine * 0.4 - 0.5)) * 0.92
+      + 0.62 * smoothstep(0.14, 0.0, edge + 0.05 * (nFine - 0.5))
       + 0.22 * smoothstep(0.05, 0.0, abs(u - 0.55))
       + 0.24 * smoothstep(0.035, 0.0, u), 0.0, 1.0
     );
-    float df = pow(max(dot(Nn, KEY) * 0.55 + 0.45, 0.0), 1.6);
-    float bk = pow(max(-dot(Nn, KEY) * 0.5 + 0.5, 0.0), 2.0);
-    vec3 sky = vec3(0.025, 0.10, 0.11) * (0.55 + 0.45 * Nn.y) * (0.55 + 0.45 * LOW)
-      + A * (vec3(0.02, 0.16, 0.09) * max(Nn.y, 0.0) + vec3(0.10, 0.07, 0.02) * max(-Nn.z, 0.0));
-    vec3 li = vec3(0.32, 0.56, 0.52) * df + sky * 1.5;
-    vec3 heart = (vec3(1.65, 0.88, 0.20) * exp(-r * r / 0.055)
-      + vec3(0.65, 0.55, 0.22) * 0.28 * exp(-r * r / 0.18)
-      + vec3(0.04, 0.34, 0.26) * 0.95 * exp(-r * r / 0.62)) * inf.w;
-    float th = 0.35 + 0.65 * smoothstep(0.0, 0.5, ed);
-    vec3 body = vec3(0.010, 0.12, 0.13) * (0.6 + 1.2 * bk) * th + heart * 0.68 * th + vec3(0.02, 0.15, 0.14) * pow(max(1.0 - cs, 0.0), 2.0);
-    vec3 frost = vec3(0.72, 1.0, 0.90) * li + heart * 0.45;
-    c = mix(body, frost, fr) + Fr * env(R) * (1.0 - 0.72 * fr) * 1.4 + sp * (1.0 - 0.8 * fr) * vec3(0.78, 1.05, 0.92);
-    c += vec3(0.45, 1.05, 0.80) * (0.45 * exp(-ed / 0.022) + 0.18 * exp(-max(1.0 - s, 0.0) / 0.022)) * (0.35 + li.g);
-    a = clamp(0.38 + 0.54 * fr + 0.35 * Fr + 0.12 * th, 0.0, 0.96);
+    float diff = pow(max(dot(N, SUN_KEY) * 0.55 + 0.45, 0.0), 1.6);
+    float back = pow(max(-dot(N, SUN_KEY) * 0.5 + 0.5, 0.0), 2.0);
+    vec3 skyAmb = vec3(0.025, 0.10, 0.11) * (0.55 + 0.45 * N.y) * (0.55 + 0.45 * uSkyGlow)
+      + uAurora * (vec3(0.02, 0.16, 0.09) * max(N.y, 0.0) + vec3(0.10, 0.07, 0.02) * max(-N.z, 0.0));
+    vec3 illum = vec3(0.32, 0.56, 0.52) * diff + skyAmb * 1.5;
+    vec3 coreGlow = (vec3(1.65, 0.88, 0.20) * exp(-dHeart * dHeart / 0.055)
+      + vec3(0.65, 0.55, 0.22) * 0.28 * exp(-dHeart * dHeart / 0.18)
+      + vec3(0.04, 0.34, 0.26) * 0.95 * exp(-dHeart * dHeart / 0.62)) * vState.w;
+    float thick = 0.35 + 0.65 * smoothstep(0.0, 0.5, edge);
+    vec3 crystalBody = vec3(0.010, 0.12, 0.13) * (0.6 + 1.2 * back) * thick + coreGlow * 0.68 * thick + vec3(0.02, 0.15, 0.14) * pow(max(1.0 - ndv, 0.0), 2.0);
+    vec3 crystalRim = vec3(0.72, 1.0, 0.90) * illum + coreGlow * 0.45;
+    col = mix(crystalBody, crystalRim, rime) + fres * petalEnv(R) * (1.0 - 0.72 * rime) * 1.4 + spec * (1.0 - 0.8 * rime) * vec3(0.78, 1.05, 0.92);
+    col += vec3(0.45, 1.05, 0.80) * (0.45 * exp(-edge / 0.022) + 0.18 * exp(-max(1.0 - s, 0.0) / 0.022)) * (0.35 + illum.g);
+    alpha = clamp(0.38 + 0.54 * rime + 0.35 * fres + 0.12 * thick, 0.0, 0.96);
   }
-  float sh = BA * exp(-pow((r - PH * 1.55) / 0.14, 2.0));
-  c *= 1.0 + 1.2 * sh;
-  if (!hot) {
-    bool hero = lit.w < -90.0;
-    float R0 = length(P.xz), d = hero ? PH * 1.55 - r : (lit.w + 0.35 - r * 1.1) * 0.30;
-    float go = (d > 0.0 ? exp(-d / 0.30) : exp(-d * d / 0.005)) * (hero ? BA * (T > 5.0 ? 1.9 : 1.0) : 1.6 * smoothstep(15.0, 6.0, R0));
-    if (go > 0.005) {
+  float shock = uPulseAmp * exp(-pow((dHeart - uPulsePhase * 1.55) / 0.14, 2.0));
+  col *= 1.0 + 1.2 * shock;
+  if (!isCore) {
+    bool isHero = vFieldTint.w < -90.0;
+    float radXZ = length(vWorldPos.xz);
+    float d = isHero ? uPulsePhase * 1.55 - dHeart : (vFieldTint.w + 0.35 - dHeart * 1.1) * 0.30;
+    float pulseVein = (d > 0.0 ? exp(-d / 0.30) : exp(-d * d / 0.005)) * (isHero ? uPulseAmp * (uTime > 4.5 ? 1.9 : 1.0) : 1.6 * smoothstep(15.0, 6.0, radXZ));
+    if (pulseVein > 0.005) {
       float m = min(u, abs(u - 0.55));
-      vec3 tint = mix(vec3(1.85, 1.05, 0.25), vec3(0.25, 1.25, 0.78), smoothstep(0.10, 0.62, r));
-      c += tint * go * (1.8 * exp(-pow(m / 0.018, 2.0)) + 0.35 * exp(-m / 0.10)) * smoothstep(1.02, 0.80, s);
+      vec3 veinCol = mix(vec3(1.85, 1.05, 0.25), vec3(0.25, 1.25, 0.78), smoothstep(0.10, 0.62, dHeart));
+      col += veinCol * pulseVein * (1.8 * exp(-pow(m / 0.018, 2.0)) + 0.35 * exp(-m / 0.10)) * smoothstep(1.02, 0.80, s);
     }
   }
-  c += vec3(0.35, 1.15, 0.82) * exp(-left / 0.032) * 0.9 * step(inf.x, 2.2) * (hot ? 0.0 : 1.0);
-  c += vec3(0.95, 0.85, 0.45) * 0.85 * smoothstep(0.05, 0.20, age + 0.22 * (n2 - 0.5)) * keep;
-  float m = MIR > 0.0 ? MIR * exp(-P.y * 0.75) : 1.0;
-  float dist = length(P - EYE), fg = 1.0 - exp(-max(dist - 8.0, 0.0) / 26.0);
-  c = mix(c * lit.rgb * 0.68, vec3(0.004, 0.022, 0.024) * (LOW + A), fg * 0.75);
-  a = clamp(a * keep * m * smoothstep(0.0, 1.5 * fw, left), 0.0, 1.0);
-  o = vec4(clamp(c, 0.0, 4.0) * a, a);
+  col += vec3(0.35, 1.15, 0.82) * exp(-prog / 0.032) * 0.9 * step(vState.x, 2.2) * (isCore ? 0.0 : 1.0);
+  col += vec3(0.95, 0.85, 0.45) * 0.85 * smoothstep(0.05, 0.20, age + 0.22 * (nFine - 0.5)) * retain;
+  float mirFade = uMirrorAmt > 0.0 ? uMirrorAmt * exp(-vWorldPos.y * 0.75) : 1.0;
+  float camDist = length(vWorldPos - uCamPos), fog = 1.0 - exp(-max(camDist - 8.0, 0.0) / 26.0);
+  col = mix(col * vFieldTint.rgb * 0.68, vec3(0.004, 0.022, 0.024) * (uSkyGlow + uAurora), fog * 0.75);
+  alpha = clamp(alpha * retain * mirFade * smoothstep(0.0, 1.5 * aa, prog), 0.0, 1.0);
+  fragColor = vec4(clamp(col, 0.0, 4.0) * alpha, alpha);
 }`;
 
-    const GRAIN_VS = `#version 300 es
-layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aGoal;
-layout(location = 2) in vec4 aMeta;
-layout(location = 3) in vec4 aTime;
-uniform vec3 EYE, CW_, CU, CV, HP, CC;
-uniform mat3 CR;
-uniform float T, GROW, BA, PH, HI, ASP, TF, SHY, MIR, OPN, SOL;
-out vec3 col;
-const float PI = 3.14159265;
-void main() {
-  bool wisp = aTime.x > 1.5;
-  bool hot = aTime.x > 0.5 && !wisp;
-  float s = aMeta.x, u = abs(aMeta.y), r1 = aMeta.z, r2 = aMeta.w;
-  vec3 g = CR * aGoal + CC;
-  vec3 q = aPos;
-  vec3 ice = hot ? vec3(1.85, 1.05, 0.28) * 0.45 * (0.45 + 0.55 * HI) : vec3(0.18, 0.95, 0.68) * 0.34;
-  vec3 P = q;
-  vec3 C = ice;
-  float ps = 4.6;
+    const MOTE_VS = `#version 300 es
+layout(location = 0) in vec3 aOrigin;
+layout(location = 1) in vec3 aTarget;
+layout(location = 2) in vec4 aSeed;
+layout(location = 3) in vec4 aLife;
 
-  if (wisp) {
-    float vis = smoothstep(0.3, 1.6, T) * (1.0 - smoothstep(10.0, 13.5, T));
+uniform vec3 uCamPos, uFwd, uRight, uUp, uHeartPos, uPrismPos;
+uniform mat3 uPrismRot;
+uniform float uTime, uBloomGrow, uPulseAmp, uPulsePhase, uHeartGlow, uAspect, uFovTan, uHorizonShift, uMirrorAmt, uShardOpen, uPhaseSplit;
+out vec3 vColor;
+const float PI = 3.14159265;
+
+void main() {
+  bool isHelix = aLife.x > 1.5;
+  bool isCore = aLife.x > 0.5 && !isHelix;
+  float s = aSeed.x, u = abs(aSeed.y), rndA = aSeed.z, rndB = aSeed.w;
+  vec3 crystalPt = uPrismRot * aTarget + uPrismPos;
+  vec3 q = aOrigin;
+  vec3 shardCol = isCore ? vec3(1.85, 1.05, 0.28) * 0.45 * (0.45 + 0.55 * uHeartGlow) : vec3(0.18, 0.95, 0.68) * 0.34;
+  vec3 pos = q;
+  vec3 col = shardCol;
+  float ptSize = 4.6;
+
+  if (isHelix) {
+    float vis = smoothstep(0.25, 1.4, uTime) * (1.0 - smoothstep(9.2, 12.2, uTime));
     if (vis <= 0.01) { gl_Position = vec4(9.0); gl_PointSize = 0.0; return; }
-    float spin = T * 1.45 + s * 6.283 + aTime.w * 3.14159;
-    float rad = 1.15 + 0.38 * sin(s * 3.14159 + T * 0.8);
-    float yy = 0.06 + mod(s + T * 0.16, 1.0) * 1.55;
-    P = vec3(cos(spin) * rad, yy, sin(spin) * rad);
-    float head = exp(-pow(mod(s + T * 0.16, 1.0) - 0.85, 2.0) / 0.04);
-    C = mix(vec3(0.10, 0.98, 0.58), vec3(1.65, 1.12, 0.28), aTime.w) * (0.28 + 0.85 * head) * vis;
-    ps = 4.2 + 2.4 * head;
-  } else if (T < 1.8 && OPN > 0.0 && !hot) {
-    vec3 j = vec3(sin(r1 * 91.7), cos(r2 * 77.3), sin((r1 + r2) * 53.1));
-    vec3 dir = normalize(vec3(aGoal.x, 0.12, aGoal.z) + 1e-4);
-    P = g + (CR * dir * (0.12 + 0.34 * r1) + j * 0.08 + vec3(0.0, 0.12 * r2, 0.0)) * OPN;
-    C = ice * (1.0 - smoothstep(0.25, 1.0, OPN)) * 1.4;
+    float angle = uTime * 1.55 + s * 6.283185 + aLife.w * PI;
+    float radius = 1.15 + 0.38 * sin(s * PI + uTime * 0.85);
+    float height = 0.06 + mod(s + uTime * 0.17, 1.0) * 1.55;
+    pos = vec3(cos(angle) * radius, height, sin(angle) * radius);
+    float tip = exp(-pow(mod(s + uTime * 0.17, 1.0) - 0.85, 2.0) / 0.04);
+    col = mix(vec3(0.10, 0.98, 0.58), vec3(1.65, 1.12, 0.28), aLife.w) * (0.28 + 0.85 * tip) * vis;
+    ptSize = 4.2 + 2.4 * tip;
+  } else if (uTime < 1.6 && uShardOpen > 0.0 && !isCore) {
+    vec3 jitter = vec3(sin(rndA * 91.7), cos(rndB * 77.3), sin((rndA + rndB) * 53.1));
+    vec3 outward = normalize(vec3(aTarget.x, 0.12, aTarget.z) + 1e-4);
+    pos = crystalPt + (uPrismRot * outward * (0.12 + 0.34 * rndA) + jitter * 0.08 + vec3(0.0, 0.12 * rndB, 0.0)) * uShardOpen;
+    col = shardCol * (1.0 - smoothstep(0.25, 1.0, uShardOpen)) * 1.4;
   } else {
-    float near = min(u, min(abs(u - 0.55), 0.5));
-    float left = hot ? GROW - aTime.z - s : GROW - aTime.z - (0.72 * s + 0.55 * near);
-    float age = T - aTime.y;
-    if (left < 0.0 && T < 12.0) {
+    float rib = min(u, min(abs(u - 0.55), 0.5));
+    float prog = isCore ? uBloomGrow - aLife.z - s : uBloomGrow - aLife.z - (0.72 * s + 0.55 * rib);
+    float age = uTime - aLife.y;
+    if (prog < 0.0 && uTime < ${RECLAIM_T.toFixed(2)}) {
       gl_Position = vec4(9.0); gl_PointSize = 0.0; return;
     }
     if (age > 0.0) {
-      float k = 1.0 - exp(-age / 0.32);
-      vec3 o = q - vec3(0.0, 0.15, 0.0);
-      vec3 j = vec3(sin(r1 * 91.7), cos(r2 * 77.3), sin((r1 + r2) * 53.1));
-      q += k * (o * 0.14 + vec3(0.0, 0.18 * (0.5 + r2), 0.0) + j * (0.04 + 0.14 * r1));
-      float star = 0.25 + 4.2 * pow(fract(r1 * 37.17 + r2 * 11.3), 10.0);
-      C = hot ? vec3(1.9, 1.15, 0.32) * star * 0.65 : mix(vec3(0.12, 0.98, 0.62), vec3(1.25, 0.92, 0.32), r2) * star * 0.48;
-      ps = 5.2 + 2.6 * r1;
+      float k = 1.0 - exp(-age / 0.30);
+      vec3 radial = q - vec3(0.0, 0.15, 0.0);
+      vec3 jitter = vec3(sin(rndA * 91.7), cos(rndB * 77.3), sin((rndA + rndB) * 53.1));
+      q += k * (radial * 0.14 + vec3(0.0, 0.18 * (0.5 + rndB), 0.0) + jitter * (0.04 + 0.14 * rndA));
+      float glint = 0.25 + 4.2 * pow(fract(rndA * 37.17 + rndB * 11.3), 10.0);
+      col = isCore
+        ? vec3(1.9, 1.15, 0.32) * glint * 0.65
+        : mix(vec3(0.12, 0.98, 0.62), vec3(1.25, 0.92, 0.32), rndB) * glint * 0.48;
+      ptSize = 5.2 + 2.6 * rndA;
     } else {
-      C *= 0.12 + 0.85 * exp(-max(left, 0.0) / 0.05);
+      col *= 0.12 + 0.85 * exp(-max(prog, 0.0) / 0.05);
     }
-    P = q;
-    float rk = hot ? r1 * 0.25 : clamp(0.15 + 0.45 * (aGoal.y / 1.22 + 0.5) + 0.25 * r2, 0.0, 1.0);
-    float t1 = mix(13.3, 14.95, rk) - 0.25 * r1;
-    float t0 = max(12.0 + 0.45 * r2, t1 - 1.45 - 0.3 * r2);
-    float x = clamp((T - t0) / (t1 - t0), 0.0, 1.0);
-    if (x > 0.0) {
-      float k = x * x * x * (x * (6.0 * x - 15.0) + 10.0);
-      vec3 A0 = q - CC, G0 = g - CC;
-      float ra = length(A0.xz), rb = length(G0.xz);
-      float fa = atan(A0.z, A0.x), fb = atan(G0.z, G0.x);
-      float f = fa + (mod(fb - fa + PI, 2.0 * PI) - PI) * k + 1.1 * sin(PI * k);
-      float R = mix(ra, rb, k);
-      P = vec3(CC.x + R * cos(f), mix(q.y, g.y, k), CC.z + R * sin(f));
-      if (x >= 1.0) P = g;
-      float sd = smoothstep(0.10, -0.06, aGoal.y - SOL);
-      C = mix(C, ice * (1.0 - 0.78 * sd), smoothstep(0.72, 1.0, x)) * (1.0 + 1.1 * exp(-pow((x - 1.0) / 0.06, 2.0)));
+    pos = q;
+    float rank = isCore ? rndA * 0.25 : clamp(0.15 + 0.45 * (aTarget.y / ${PRISM_LEN.toFixed(2)} + 0.5) + 0.25 * rndB, 0.0, 1.0);
+    float t1 = mix(12.25, 13.85, rank) - 0.22 * rndA;
+    float t0 = max(${RECLAIM_T.toFixed(2)} + 0.40 * rndB, t1 - 1.35 - 0.28 * rndB);
+    float uGather = clamp((uTime - t0) / (t1 - t0), 0.0, 1.0);
+    if (uGather > 0.0) {
+      float ease = uGather * uGather * uGather * (uGather * (6.0 * uGather - 15.0) + 10.0);
+      vec3 vStart = q - uPrismPos, vGoal = crystalPt - uPrismPos;
+      float r0 = length(vStart.xz), r1 = length(vGoal.xz);
+      float a0 = atan(vStart.z, vStart.x), a1 = atan(vGoal.z, vGoal.x);
+      float ang = a0 + (mod(a1 - a0 + PI, 2.0 * PI) - PI) * ease + 1.25 * sin(PI * ease);
+      float rad = mix(r0, r1, ease);
+      pos = vec3(uPrismPos.x + rad * cos(ang), mix(q.y, crystalPt.y, ease), uPrismPos.z + rad * sin(ang));
+      if (uGather >= 1.0) pos = crystalPt;
+      float split = smoothstep(0.10, -0.06, aTarget.y - uPhaseSplit);
+      col = mix(col, shardCol * (1.0 - 0.78 * split), smoothstep(0.72, 1.0, uGather)) * (1.0 + 1.1 * exp(-pow((uGather - 1.0) / 0.06, 2.0)));
     }
   }
-  if (P.y < -0.02) { gl_Position = vec4(9.0); gl_PointSize = 0.0; return; }
-  if (MIR > 0.0) {
-    P.y = -0.04 - P.y;
-    C *= MIR * exp(P.y * 0.75);
+  if (pos.y < -0.02) { gl_Position = vec4(9.0); gl_PointSize = 0.0; return; }
+  if (uMirrorAmt > 0.0) {
+    pos.y = -0.04 - pos.y;
+    col *= uMirrorAmt * exp(pos.y * 0.75);
   }
-  vec3 d = P - EYE;
-  float z = dot(d, CW_);
+  vec3 rel = pos - uCamPos;
+  float z = dot(rel, uFwd);
   if (z < 0.3) { gl_Position = vec4(9.0); gl_PointSize = 0.0; return; }
-  gl_Position = vec4(dot(d, CU) / z / (ASP * TF), dot(d, CV) / z / TF + SHY, 0.0, 1.0);
-  gl_PointSize = ps;
-  col = clamp(C, 0.0, 4.0);
+  gl_Position = vec4(dot(rel, uRight) / z / (uAspect * uFovTan), dot(rel, uUp) / z / uFovTan + uHorizonShift, 0.0, 1.0);
+  gl_PointSize = ptSize;
+  vColor = clamp(col, 0.0, 4.0);
 }`;
 
-    const SNOW_VS = `#version 300 es
-layout(location = 0) in vec4 aD;
-layout(location = 1) in vec4 aP;
-uniform vec3 EYE, CW_, CU, CV;
-uniform float T, ASP, TF, SHY;
-out vec3 col;
+    const EMBER_VS = `#version 300 es
+layout(location = 0) in vec4 aSpatial;
+layout(location = 1) in vec4 aMotion;
+uniform vec3 uCamPos, uFwd, uRight, uUp;
+uniform float uTime, uAspect, uFovTan, uHorizonShift;
+out vec3 vColor;
+
 void main() {
-  float a = 6.2831853 * T / 16.37;
-  vec3 p = aD.xyz;
-  p.y = mod(p.y - 8.0 * T / 16.37, 8.0);
-  p.x += aP.y * sin(aP.z * a + aP.x);
-  p.z += aP.y * cos(aP.z * a + aP.x);
-  vec3 d = p - EYE;
-  float z = dot(d, CW_);
+  float loopPhase = 6.2831853 * uTime / ${CYCLE_DUR.toFixed(1)};
+  vec3 p = aSpatial.xyz;
+  p.y = mod(p.y - 8.0 * uTime / ${CYCLE_DUR.toFixed(1)}, 8.0);
+  p.x += aMotion.y * sin(aMotion.z * loopPhase + aMotion.x);
+  p.z += aMotion.y * cos(aMotion.z * loopPhase + aMotion.x);
+  vec3 rel = p - uCamPos;
+  float z = dot(rel, uFwd);
   if (z < 0.7) { gl_Position = vec4(9.0); gl_PointSize = 0.0; return; }
-  float sz = clamp(aD.w * 4.5 / z, 1.5, 16.0);
-  float al = 0.45 * smoothstep(0.7, 1.8, z) * smoothstep(0.0, 0.4, p.y) * smoothstep(8.0, 7.0, p.y);
-  gl_Position = vec4(dot(d, CU) / z / (ASP * TF), dot(d, CV) / z / TF + SHY, 0.0, 1.0);
+  float sz = clamp(aSpatial.w * 4.5 / z, 1.5, 16.0);
+  float alpha = 0.45 * smoothstep(0.7, 1.8, z) * smoothstep(0.0, 0.4, p.y) * smoothstep(8.0, 7.0, p.y);
+  gl_Position = vec4(dot(rel, uRight) / z / (uAspect * uFovTan), dot(rel, uUp) / z / uFovTan + uHorizonShift, 0.0, 1.0);
   gl_PointSize = sz;
-  col = mix(vec3(0.45, 0.95, 0.82), vec3(1.0, 0.86, 0.45), step(0.82, aP.w)) * al;
+  vColor = mix(vec3(0.45, 0.95, 0.82), vec3(1.0, 0.86, 0.45), step(0.82, aMotion.w)) * alpha;
 }`;
 
-    const POINT_FS = `#version 300 es
+    const PARTICLE_FS = `#version 300 es
 precision highp float;
-in vec3 col;
-out vec4 o;
+in vec3 vColor;
+out vec4 fragColor;
 void main() {
   vec2 p = (gl_PointCoord - 0.5) * 4.5;
-  o = vec4(clamp(col * exp(-dot(p, p) / 1.15) * 0.45, 0.0, 2.0), 1.0);
+  fragColor = vec4(clamp(vColor * exp(-dot(p, p) / 1.15) * 0.45, 0.0, 2.0), 1.0);
 }`;
 
-    const BLUR_FS = `#version 300 es
+    const BLOOM_BLUR_FS = `#version 300 es
 precision highp float;
-in vec2 uv;
-uniform sampler2D S;
-uniform vec2 DIR;
-uniform float THRESH;
-out vec4 o;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uStepDir;
+uniform float uCutoff;
+out vec4 fragColor;
 void main() {
-  vec2 t = DIR / vec2(textureSize(S, 0));
-  vec3 c = vec3(0.0);
-  float w[5] = float[](0.227, 0.194, 0.121, 0.054, 0.016);
-  vec3 s0 = clamp(texture(S, uv).rgb, 0.0, 4.0);
-  if (THRESH > 0.0) s0 = max(s0 - vec3(THRESH), vec3(0.0));
-  c += s0 * w[0];
+  vec2 texel = uStepDir / vec2(textureSize(uTex, 0));
+  vec3 sum = vec3(0.0);
+  float kernel[5] = float[](0.227, 0.194, 0.121, 0.054, 0.016);
+  vec3 base = clamp(texture(uTex, vUv).rgb, 0.0, 4.0);
+  if (uCutoff > 0.0) base = max(base - vec3(uCutoff), vec3(0.0));
+  sum += base * kernel[0];
   for (int i = 1; i < 5; i++) {
-    vec3 sp = clamp(texture(S, uv + t * float(i) * 1.6).rgb, 0.0, 4.0);
-    vec3 sm = clamp(texture(S, uv - t * float(i) * 1.6).rgb, 0.0, 4.0);
-    if (THRESH > 0.0) {
-      sp = max(sp - vec3(THRESH), vec3(0.0));
-      sm = max(sm - vec3(THRESH), vec3(0.0));
+    vec3 posSample = clamp(texture(uTex, vUv + texel * float(i) * 1.6).rgb, 0.0, 4.0);
+    vec3 negSample = clamp(texture(uTex, vUv - texel * float(i) * 1.6).rgb, 0.0, 4.0);
+    if (uCutoff > 0.0) {
+      posSample = max(posSample - vec3(uCutoff), vec3(0.0));
+      negSample = max(negSample - vec3(uCutoff), vec3(0.0));
     }
-    c += (sp + sm) * w[i];
+    sum += (posSample + negSample) * kernel[i];
   }
-  o = vec4(clamp(c, 0.0, 4.0), 1.0);
+  fragColor = vec4(clamp(sum, 0.0, 4.0), 1.0);
 }`;
 
-    const FINAL_FS = `#version 300 es
+    const COMPOSITE_FS = `#version 300 es
 precision highp float;
-in vec2 uv;
-uniform sampler2D S, B;
-out vec4 o;
+in vec2 vUv;
+uniform sampler2D uSceneTex, uBloomTex;
+out vec4 fragColor;
 void main() {
-  vec3 sCol = clamp(texture(S, uv).rgb, 0.0, 4.0);
-  vec3 bCol = clamp(texture(B, uv).rgb, 0.0, 4.0);
-  vec3 c = sCol * 1.24 + bCol * vec3(0.85, 1.08, 0.95) * 0.58;
-  float m = max(c.r, max(c.g, c.b));
-  vec2 v = uv - 0.5;
-  vec3 x = 1.0 - exp(-1.42 * c);
-  vec3 h = c / max(m, 1e-4) * (1.0 - exp(-1.42 * m));
-  c = mix(x, h, 0.45);
-  c += vec3(0.001, 0.004, 0.005) * (1.0 - 0.8 * dot(v, v));
-  c *= 1.0 - 0.52 * dot(v, v);
+  vec3 raw = clamp(texture(uSceneTex, vUv).rgb, 0.0, 4.0);
+  vec3 glow = clamp(texture(uBloomTex, vUv).rgb, 0.0, 4.0);
+  vec3 c = raw * 1.24 + glow * vec3(0.85, 1.08, 0.95) * 0.58;
+  float peak = max(c.r, max(c.g, c.b));
+  vec2 centered = vUv - 0.5;
+  vec3 filmic = 1.0 - exp(-1.42 * c);
+  vec3 chroma = c / max(peak, 1e-4) * (1.0 - exp(-1.42 * peak));
+  c = mix(filmic, chroma, 0.45);
+  c += vec3(0.001, 0.004, 0.005) * (1.0 - 0.8 * dot(centered, centered));
+  c *= 1.0 - 0.52 * dot(centered, centered);
   c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
-  o = vec4(c, 1.0);
+  fragColor = vec4(c, 1.0);
 }`;
 
-    function compile(type, src) {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-      return s;
-    }
-    function prog(vs, fs) {
-      const p = gl.createProgram();
-      gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
-      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
-      gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-      return p;
+    function buildShader(stage, source) {
+      const sh = gl.createShader(stage);
+      gl.shaderSource(sh, source);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      return sh;
     }
 
-    const pWorld = prog(QUAD_VS, WORLD_FS);
-    const pGem = prog(QUAD_VS, GEM_FS);
-    const pIce = prog(ICE_VS, ICE_FS);
-    const pGrain = prog(GRAIN_VS, POINT_FS);
-    const pSnow = prog(SNOW_VS, POINT_FS);
-    const pBlur = prog(QUAD_VS, BLUR_FS);
-    const pFinal = prog(QUAD_VS, FINAL_FS);
-
-    const flower = buildFlowerData();
-    const field = buildFieldInstances();
-    const grains = buildGrains(flower);
-    const snow = buildSnow();
-
-    function makeBuf(data) {
-      const b = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      return b;
+    function linkProgram(vsSrc, fsSrc) {
+      const program = gl.createProgram();
+      gl.attachShader(program, buildShader(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(program, buildShader(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+      return program;
     }
 
-    const vaoQuad = gl.createVertexArray();
+    const progSanctuary = linkProgram(FULLSCREEN_VS, SANCTUARY_FS);
+    const progPrism = linkProgram(FULLSCREEN_VS, PRISM_FS);
+    const progLotus = linkProgram(LOTUS_VS, LOTUS_FS);
+    const progMote = linkProgram(MOTE_VS, PARTICLE_FS);
+    const progEmber = linkProgram(EMBER_VS, PARTICLE_FS);
+    const progBlur = linkProgram(FULLSCREEN_VS, BLOOM_BLUR_FS);
+    const progComposite = linkProgram(FULLSCREEN_VS, COMPOSITE_FS);
 
-    const vaoIce = gl.createVertexArray();
-    gl.bindVertexArray(vaoIce);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(flower.verts));
+    const lotusGeo = createLotusGeometry();
+    const gardenField = createGardenField();
+    const moteCloud = createMotes(lotusGeo);
+    const emberField = createEmbers();
+
+    function uploadStaticBuffer(typedArr) {
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, typedArr, gl.STATIC_DRAW);
+      return buf;
+    }
+
+    const quadVao = gl.createVertexArray();
+
+    const lotusVao = gl.createVertexArray();
+    gl.bindVertexArray(lotusVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(lotusGeo.positions));
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(flower.norms));
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(lotusGeo.normals));
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(flower.sus));
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(lotusGeo.uvCoords));
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(flower.metas));
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(lotusGeo.partMeta));
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(field.f0));
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(gardenField.instPose));
     gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(4, 1);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(field.f1));
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(gardenField.instTiming));
     gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(5, 1);
 
-    const vaoGrain = gl.createVertexArray();
-    gl.bindVertexArray(vaoGrain);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(grains.pos));
+    const moteVao = gl.createVertexArray();
+    gl.bindVertexArray(moteVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(moteCloud.originPos));
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(grains.goal));
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(moteCloud.targetPos));
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(grains.meta));
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(moteCloud.seedData));
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(grains.timeData));
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(moteCloud.lifeData));
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
 
-    const vaoSnow = gl.createVertexArray();
-    gl.bindVertexArray(vaoSnow);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(snow.d));
+    const emberVao = gl.createVertexArray();
+    gl.bindVertexArray(emberVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(emberField.spatial));
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, makeBuf(snow.p));
+    gl.bindBuffer(gl.ARRAY_BUFFER, uploadStaticBuffer(emberField.motion));
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
 
-    gl.useProgram(pGem);
-    gl.uniform4fv(gl.getUniformLocation(pGem, 'PL'), BODY_PLANES);
+    gl.useProgram(progPrism);
+    gl.uniform4fv(gl.getUniformLocation(progPrism, 'uPlanes'), CRYSTAL_PLANES);
 
-    let fboScene, texScene, fboB1, texB1, fboB2, texB2;
-    function makeRT(w, h) {
+    let rtScene, texScene, rtBlurA, texBlurA, rtBlurB, texBlurB;
+    function createRenderTarget(w, h) {
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -1277,263 +1330,307 @@ void main() {
       return [fbo, tex];
     }
 
-    function resize() {
-      const scale = 0.85;
-      W = Math.max(300, Math.floor(innerWidth * scale));
-      H = Math.max(480, Math.floor(innerHeight * scale));
-      ASP = W / H;
-      canvas.width = W;
-      canvas.height = H;
-      [fboScene, texScene] = makeRT(W, H);
-      [fboB1, texB1] = makeRT(W >> 2, H >> 2);
-      [fboB2, texB2] = makeRT(W >> 2, H >> 2);
+    function onResize() {
+      const dprScale = 0.85;
+      viewW = Math.max(300, Math.floor(innerWidth * dprScale));
+      viewH = Math.max(480, Math.floor(innerHeight * dprScale));
+      aspect = viewW / viewH;
+      canvas.width = viewW;
+      canvas.height = viewH;
+      [rtScene, texScene] = createRenderTarget(viewW, viewH);
+      [rtBlurA, texBlurA] = createRenderTarget(viewW >> 2, viewH >> 2);
+      [rtBlurB, texBlurB] = createRenderTarget(viewW >> 2, viewH >> 2);
     }
-    addEventListener('resize', resize);
-    resize();
+    addEventListener('resize', onResize);
+    onResize();
 
-    function getCamera(t) {
-      const el = curve(t, [[0, 45.6], [2.5, 45.6], [6.3, 11.0], [9.8, 8.2], [12.7, 45.6]]) * Math.PI / 180;
-      const dist = curve(t, [[0.6, 4.65], [2.6, 4.60], [3.7, 4.45], [6.6, 6.2], [9.8, 6.9], [12.7, 4.65]]);
-      const up = curve(t, [[2.7, 0.20], [6.4, 0.78], [9.8, 0.88], [12.7, 0.20]]);
-      const yaw = 0.20 * Math.sin(2 * Math.PI * (t / T_END - 0.10))
-        + curve(t, [[2.9, 0.0], [6.4, -0.20], [9.6, 0.06], [12.4, 0.0]]);
-      const q = t - T_HIT;
-      const jolt = q > 0 ? 0.022 * Math.exp(-q / 0.09) * Math.cos(q * 40) : 0;
-      const at = [0, up + jolt, 0];
-      const eye = [
-        at[0] + dist * Math.sin(yaw) * Math.cos(el),
-        at[1] + dist * Math.sin(el),
-        at[2] + dist * Math.cos(yaw) * Math.cos(el)
+    // Custom 3/4 orbiting camera path (starts at 36 deg, dips to 10.5 deg horizon sweep, rises smoothly)
+    function sampleCamera(t) {
+      const elev = hermiteSpline(t, [
+        [0.0, 36.0],
+        [2.0, 35.0],
+        [5.6, 10.5],
+        [9.0, 9.2],
+        [11.8, 36.0]
+      ]) * Math.PI / 180;
+      const dist = hermiteSpline(t, [
+        [0.4, 4.35],
+        [2.2, 4.25],
+        [3.3, 4.15],
+        [6.0, 5.95],
+        [9.0, 6.55],
+        [11.8, 4.35]
+      ]);
+      const lookY = hermiteSpline(t, [
+        [2.2, 0.22],
+        [5.8, 0.76],
+        [9.0, 0.84],
+        [11.8, 0.22]
+      ]);
+      const orbitYaw = 0.24 * Math.sin(2 * Math.PI * (t / CYCLE_DUR - 0.08))
+        + hermiteSpline(t, [
+          [2.4, 0.06],
+          [5.8, -0.22],
+          [8.8, 0.10],
+          [11.5, 0.06]
+        ]);
+      const dtHit = t - IMPACT_T;
+      const recoil = dtHit > 0 ? 0.024 * Math.exp(-dtHit / 0.085) * Math.cos(dtHit * 42) : 0;
+      const target = [0, lookY + recoil, 0];
+      const pos = [
+        target[0] + dist * Math.sin(orbitYaw) * Math.cos(elev),
+        target[1] + dist * Math.sin(elev),
+        target[2] + dist * Math.cos(orbitYaw) * Math.cos(elev)
       ];
-      const w = norm3([at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]]);
-      const u = norm3(cross3(w, [0, 1, 0]));
-      const v = cross3(u, w);
-      return { eye, w, u, v };
+      const fwd = normalize3([target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]]);
+      const right = normalize3(crossProd(fwd, [0, 1, 0]));
+      const up = crossProd(right, fwd);
+      return { pos, fwd, right, up };
     }
 
-    function turned(d, spin) {
-      const x = norm3(cross3(d, [0, 0, 1]));
-      const z = cross3(x, d);
-      const c = Math.cos(spin), k = Math.sin(spin);
-      const r0 = [x[0] * c + z[0] * k, x[1] * c + z[1] * k, x[2] * c + z[2] * k];
-      const r2 = [z[0] * c - x[0] * k, z[1] * c - x[1] * k, z[2] * c - x[2] * k];
-      return new Float32Array([r0[0], r0[1], r0[2], d[0], d[1], d[2], r2[0], r2[1], r2[2]]);
+    function alignBasis(axis, spin) {
+      const right = normalize3(crossProd(axis, [0, 0, 1]));
+      const back = crossProd(right, axis);
+      const c = Math.cos(spin), s = Math.sin(spin);
+      const c0 = [right[0] * c + back[0] * s, right[1] * c + back[1] * s, right[2] * c + back[2] * s];
+      const c2 = [back[0] * c - right[0] * s, back[1] * c - right[1] * s, back[2] * c - right[2] * s];
+      return new Float32Array([c0[0], c0[1], c0[2], axis[0], axis[1], axis[2], c2[0], c2[1], c2[2]]);
     }
 
-    function getCrystal(t) {
-      if (t > T_HIT && t <= 6) {
-        const x = ease(0.5, 1.5, t);
-        const d = norm3([AXIS[0] * (1 - x), AXIS[1] * (1 - x) + x, AXIS[2] * (1 - x)]);
-        const R = turned(d, 0.9 * T_HIT);
-        const drop = 0.20 * (1 - Math.exp(-(t - T_HIT) / 0.035));
-        const c = [
-          TIP[0] + d[0] * (LENGTH / 2 - drop),
-          TIP[1] + d[1] * (LENGTH / 2 - drop),
-          TIP[2] + d[2] * (LENGTH / 2 - drop)
+    function samplePrism(t) {
+      if (t > IMPACT_T && t <= 5.5) {
+        const upright = smoothRamp(0.38, 1.32, t);
+        const dir = normalize3([
+          PRISM_TILT[0] * (1 - upright),
+          PRISM_TILT[1] * (1 - upright) + upright,
+          PRISM_TILT[2] * (1 - upright)
+        ]);
+        const rot = alignBasis(dir, 0.95 * IMPACT_T);
+        const sink = 0.19 * (1 - Math.exp(-(t - IMPACT_T) / 0.032));
+        const center = [
+          PRISM_APEX[0] + dir[0] * (PRISM_LEN / 2 - sink),
+          PRISM_APEX[1] + dir[1] * (PRISM_LEN / 2 - sink),
+          PRISM_APEX[2] + dir[2] * (PRISM_LEN / 2 - sink)
         ];
-        return { R, c };
+        return { rot, center };
       }
-      const tt = t > 6 ? t - T_END : t;
-      const t0 = T_DROP - T_END;
-      const s = tt < t0
-        ? DROP_HEIGHT + 0.018 * Math.sin((tt - t0) * 2.6) * ease(0, 0.5, t0 - tt)
-        : DROP_HEIGHT * (1 - Math.pow((tt - t0) / (T_HIT - t0), 2));
+      const tRel = t > 5.5 ? t - CYCLE_DUR : t;
+      const tDrop0 = DROP_START_T - CYCLE_DUR;
+      const alt = tRel < tDrop0
+        ? HOVER_ALT + 0.018 * Math.sin((tRel - tDrop0) * 2.8) * smoothRamp(0, 0.45, tDrop0 - tRel)
+        : HOVER_ALT * (1 - Math.pow((tRel - tDrop0) / (IMPACT_T - tDrop0), 2));
       return {
-        R: turned(AXIS, 0.9 * tt),
-        c: [TIP[0] + AXIS[0] * (LENGTH / 2 + s), TIP[1] + AXIS[1] * (LENGTH / 2 + s), TIP[2] + AXIS[2] * (LENGTH / 2 + s)]
+        rot: alignBasis(PRISM_TILT, 0.95 * tRel),
+        center: [
+          PRISM_APEX[0] + PRISM_TILT[0] * (PRISM_LEN / 2 + alt),
+          PRISM_APEX[1] + PRISM_TILT[1] * (PRISM_LEN / 2 + alt),
+          PRISM_APEX[2] + PRISM_TILT[2] * (PRISM_LEN / 2 + alt)
+        ]
       };
     }
 
-    const poseArr = new Float32Array(28 * 4);
-    const uCache = new Map();
-    function loc(p, n) {
-      const k = p._id + n;
-      let l = uCache.get(k);
-      if (l === undefined) { l = gl.getUniformLocation(p, n); uCache.set(k, l); }
-      return l;
+    const partPoseData = new Float32Array(32 * 4);
+    const uniformCache = new Map();
+    function uLoc(prog, name) {
+      const key = prog._tag + name;
+      let loc = uniformCache.get(key);
+      if (loc === undefined) {
+        loc = gl.getUniformLocation(prog, name);
+        uniformCache.set(key, loc);
+      }
+      return loc;
     }
-    [pWorld, pGem, pIce, pGrain, pSnow, pBlur, pFinal].forEach((p, i) => p._id = i + ':');
+    [progSanctuary, progPrism, progLotus, progMote, progEmber, progBlur, progComposite].forEach((p, i) => p._tag = i + ':');
 
-    function setView(p, cam, t, cc) {
-      gl.uniform3fv(loc(p, 'EYE'), cam.eye);
-      gl.uniform3fv(loc(p, 'CW_'), cam.w);
-      gl.uniform3fv(loc(p, 'CU'), cam.u);
-      gl.uniform3fv(loc(p, 'CV'), cam.v);
-      gl.uniform1f(loc(p, 'ASP'), ASP);
-      gl.uniform1f(loc(p, 'TF'), TAN);
-      gl.uniform1f(loc(p, 'SHY'), SHIFT);
-      const lt = loc(p, 'T'); if (lt) gl.uniform1f(lt, t);
-      const lc = loc(p, 'CC'); if (lc) gl.uniform3fv(lc, cc);
+    function bindCameraUniforms(prog, cam, t, prismCenter) {
+      gl.uniform3fv(uLoc(prog, 'uCamPos'), cam.pos);
+      gl.uniform3fv(uLoc(prog, 'uFwd'), cam.fwd);
+      gl.uniform3fv(uLoc(prog, 'uRight'), cam.right);
+      gl.uniform3fv(uLoc(prog, 'uUp'), cam.up);
+      gl.uniform1f(uLoc(prog, 'uAspect'), aspect);
+      gl.uniform1f(uLoc(prog, 'uFovTan'), FOV_TAN);
+      gl.uniform1f(uLoc(prog, 'uHorizonShift'), HORIZON_OFFSET);
+      const locT = uLoc(prog, 'uTime');
+      if (locT) gl.uniform1f(locT, t);
+      const locP = uLoc(prog, 'uPrismPos');
+      if (locP) gl.uniform3fv(locP, prismCenter);
     }
 
-    const tStart = performance.now();
-    function frame(now) {
-      requestAnimationFrame(frame);
-      const t = ((now - tStart) / 1000) % T_END;
-      const early = t < 6.0;
-      const cam = getCamera(t);
-      const crys = getCrystal(t);
+    const startTime = performance.now();
+    function tick(now) {
+      requestAnimationFrame(tick);
+      const t = ((now - startTime) / 1000) % CYCLE_DUR;
+      const isOpening = t < 5.5;
+      const cam = sampleCamera(t);
+      const prism = samplePrism(t);
 
-      let beat = 0, phase = 0;
-      const amps = [1.0, 0.75, 0.75];
+      let pulseAmp = 0, pulsePhase = 0;
+      const pulseWeights = [1.0, 0.78, 0.78];
       for (let i = 0; i < 3; i++) {
-        if (t >= BEATS[i] && t < BEATS[i] + 0.85) {
-          phase = (t - BEATS[i]) / 0.85;
-          beat = amps[i] * Math.min(1, (t - BEATS[i]) / 0.06) * (1 - ease(0.75, 1, phase));
+        if (t >= PULSE_TIMES[i] && t < PULSE_TIMES[i] + 0.80) {
+          pulsePhase = (t - PULSE_TIMES[i]) / 0.80;
+          pulseAmp = pulseWeights[i] * Math.min(1, (t - PULSE_TIMES[i]) / 0.055) * (1 - smoothRamp(0.75, 1, pulsePhase));
         }
       }
 
-      const live = ease(3.5, 5.0, t) * (1 - ease(7.6, 8.6, t));
-      const beatWave = beat * Math.sin(Math.PI * Math.min(phase * 1.6, 1));
-      for (let i = 0; i < flower.partInfo.length; i++) {
-        const m = flower.partInfo[i];
-        let a = 0;
-        if (m.kind === 0) {
-          const opened = ease(0.8 + 0.909 * m.ring, 3.9 + 0.5 * m.ring, t);
-          a = ((1 - opened) * 7.0 + live * 0.55 * Math.sin(t * 2.1 + i * 1.7) - 1.5 * beatWave) * Math.PI / 180;
+      const breathe = smoothRamp(3.1, 4.5, t) * (1 - smoothRamp(7.0, 8.0, t));
+      const pulseWave = pulseAmp * Math.sin(Math.PI * Math.min(pulsePhase * 1.6, 1));
+      for (let i = 0; i < lotusGeo.partList.length; i++) {
+        const part = lotusGeo.partList[i];
+        let hingeAngle = 0;
+        if (part.isCore === 0) {
+          const unfurl = smoothRamp(0.62 + 0.82 * part.tier, 3.35 + 0.45 * part.tier, t);
+          hingeAngle = ((1 - unfurl) * 7.0 + breathe * 0.55 * Math.sin(t * 2.2 + i * 1.7) - 1.5 * pulseWave) * Math.PI / 180;
         }
-        poseArr[i * 4] = m.yaw;
-        poseArr[i * 4 + 1] = a;
+        partPoseData[i * 4] = part.yaw;
+        partPoseData[i * 4 + 1] = hingeAngle;
       }
 
-      let ring = 0, ringLight = 0;
-      const rMul = [3.3, 6.0, 52.0], rAmp = [1.0, 0.55, 0.60], rDec = [1.2, 0.9, 0.9];
+      let rippleR = 0, rippleAmp = 0;
+      const rSpeed = [2.95, 5.6, 48.0], rStrength = [1.0, 0.58, 0.62], rDecay = [1.15, 0.88, 0.88];
       for (let n = 0; n < 3; n++) {
-        const s = t - BEATS[n] - 0.12;
-        if (s >= 0 && s < 2.4 && (n === 2 || t < BEATS[n + 1] + 0.12)) {
-          ring = 0.3 + 1.1 * s + rMul[n] * s * s;
-          ringLight = rAmp[n] * Math.exp(-s / rDec[n]) * ease(0, 0.25, s);
+        const dt = t - PULSE_TIMES[n] - 0.10;
+        if (dt >= 0 && dt < 2.2 && (n === 2 || t < PULSE_TIMES[n + 1] + 0.10)) {
+          rippleR = 0.28 + 1.25 * dt + rSpeed[n] * dt * dt;
+          rippleAmp = rStrength[n] * Math.exp(-dt / rDecay[n]) * smoothRamp(0, 0.22, dt);
         }
       }
 
-      const grown = interp(t, [0.72, 1.15, 1.75, 2.35, 3.70], [0, 0.36, 0.68, 1.15, 2.2]);
-      const glow = 0.5 * beat + curve(t, [[0, 1], [1.6, 0.95], [3.6, 0.85], [BEATS[0] + 0.1, 1.15], [6.2, 0.85], [9.6, 0.85], [11.6, 0.8], [14.6, 1]]);
-      const xh = early ? ease(0.6, 1.6, t) : 1 - ease(T_GATHER, 13.7, t);
-      const heart = [crys.c[0] * (1 - xh), crys.c[1] * (1 - xh) + 0.24 * xh, crys.c[2] * (1 - xh)];
-      const opened = early ? 1 - Math.pow(1 - clamp((t - OPEN0) / (OPEN1 - OPEN0), 0, 1), 2.2) : 0;
-      const solid = early ? 0.75 - 1.5 * ease(OPEN0 - 0.06, 1.0, t) : -0.72 + 1.47 * ease(SOLID0, SOLID1, t);
-      const aurora = curve(t, [[BEATS[1] + 0.1, 0], [BEATS[1] + 1.5, 1], [10.3, 1], [12.2, 0]]);
-      const night = 0.35 + 0.65 * curve(t, [[3.4, 0], [5.4, 0.55], [BEATS[1] + 1.3, 1], [10.3, 1], [12.4, 0]]);
-      const sw = t - T_LIGHT;
-      const win = sw < 0 ? 0 : (1 - Math.exp(-sw / 0.07)) * (1 + 0.9 * Math.exp(-sw / 0.28)) * (1 - ease(10.6, 12.0, t));
-      const spill = early ? (1 - 0.45 * ease(0.7, 2.6, t)) * (1 - ease(3.0, 5.0, t)) : ease(13.4, 15.0, t);
-      const mirror = curve(t, [[3.2, 0.18], [6.2, 0.44], [9.8, 0.44], [12.0, 0.18]]);
+      const bloomGrow = lerpTable(t, [0.55, 0.95, 1.48, 2.05, 3.20], [0, 0.38, 0.72, 1.22, 2.25]);
+      const heartGlow = 0.5 * pulseAmp + hermiteSpline(t, [
+        [0, 1], [1.4, 0.95], [3.2, 0.85], [PULSE_TIMES[0] + 0.1, 1.18],
+        [5.6, 0.85], [8.8, 0.85], [10.6, 0.8], [13.4, 1]
+      ]);
+      const blendHeart = isOpening ? smoothRamp(0.48, 1.38, t) : 1 - smoothRamp(RECLAIM_T, 12.6, t);
+      const heartPos = [
+        prism.center[0] * (1 - blendHeart),
+        prism.center[1] * (1 - blendHeart) + 0.24 * blendHeart,
+        prism.center[2] * (1 - blendHeart)
+      ];
+      const shardOpen = isOpening ? 1 - Math.pow(1 - clamp((t - SHARD_OPEN_A) / (SHARD_OPEN_B - SHARD_OPEN_A), 0, 1), 2.2) : 0;
+      const phaseSplit = isOpening ? 0.75 - 1.5 * smoothRamp(SHARD_OPEN_A - 0.05, 0.88, t) : -0.72 + 1.47 * smoothRamp(FUSE_A, FUSE_B, t);
+      const auroraAmt = hermiteSpline(t, [[PULSE_TIMES[1] + 0.1, 0], [PULSE_TIMES[1] + 1.35, 1], [9.4, 1], [11.2, 0]]);
+      const skyGlow = 0.35 + 0.65 * hermiteSpline(t, [[3.0, 0], [4.8, 0.55], [PULSE_TIMES[1] + 1.2, 1], [9.4, 1], [11.4, 0]]);
+      const dtGate = t - TORII_IGNITE_T;
+      const gatePower = dtGate < 0 ? 0 : (1 - Math.exp(-dtGate / 0.065)) * (1 + 0.9 * Math.exp(-dtGate / 0.26)) * (1 - smoothRamp(9.7, 11.0, t));
+      const prismGlow = isOpening ? (1 - 0.45 * smoothRamp(0.55, 2.3, t)) * (1 - smoothRamp(2.7, 4.5, t)) : smoothRamp(12.3, 13.8, t);
+      const mirrorAmt = hermiteSpline(t, [[2.8, 0.18], [5.6, 0.44], [9.0, 0.44], [11.0, 0.18]]);
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
-      gl.viewport(0, 0, W, H);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rtScene);
+      gl.viewport(0, 0, viewW, viewH);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
 
-      gl.useProgram(pWorld);
-      setView(pWorld, cam, t, crys.c);
-      gl.uniform1f(loc(pWorld, 'A'), aurora);
-      gl.uniform1f(loc(pWorld, 'LOW'), night);
-      gl.uniform1f(loc(pWorld, 'LP'), 2 * Math.PI * t / T_END);
-      gl.uniform1f(loc(pWorld, 'RING'), ring);
-      gl.uniform1f(loc(pWorld, 'RA'), ringLight);
-      gl.uniform1f(loc(pWorld, 'WARM'), win);
-      gl.uniform1f(loc(pWorld, 'GLOW'), spill);
-      gl.uniform1f(loc(pWorld, 'BA'), beat);
-      gl.uniform1f(loc(pWorld, 'PH'), phase);
-      gl.bindVertexArray(vaoQuad);
+      gl.useProgram(progSanctuary);
+      bindCameraUniforms(progSanctuary, cam, t, prism.center);
+      gl.uniform1f(uLoc(progSanctuary, 'uAurora'), auroraAmt);
+      gl.uniform1f(uLoc(progSanctuary, 'uSkyGlow'), skyGlow);
+      gl.uniform1f(uLoc(progSanctuary, 'uLoopAngle'), 2 * Math.PI * t / CYCLE_DUR);
+      gl.uniform1f(uLoc(progSanctuary, 'uRippleR'), rippleR);
+      gl.uniform1f(uLoc(progSanctuary, 'uRippleAmp'), rippleAmp);
+      gl.uniform1f(uLoc(progSanctuary, 'uGatePower'), gatePower);
+      gl.uniform1f(uLoc(progSanctuary, 'uPrismGlow'), prismGlow);
+      gl.uniform1f(uLoc(progSanctuary, 'uPulseAmp'), pulseAmp);
+      gl.uniform1f(uLoc(progSanctuary, 'uPulsePhase'), pulsePhase);
+      gl.bindVertexArray(quadVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      if (t < 1.8 || t > SOLID0 - 0.1) {
+      if (t < 1.55 || t > FUSE_A - 0.1) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        gl.useProgram(pGem);
-        setView(pGem, cam, t, crys.c);
-        gl.uniformMatrix3fv(loc(pGem, 'CR'), false, crys.R);
-        gl.uniform1f(loc(pGem, 'HI'), 1.0);
-        gl.uniform1f(loc(pGem, 'SOL'), solid);
-        gl.uniform1f(loc(pGem, 'MK'), 0.34);
+        gl.useProgram(progPrism);
+        bindCameraUniforms(progPrism, cam, t, prism.center);
+        gl.uniformMatrix3fv(uLoc(progPrism, 'uPrismRot'), false, prism.rot);
+        gl.uniform1f(uLoc(progPrism, 'uCoreGlow'), 1.0);
+        gl.uniform1f(uLoc(progPrism, 'uPhaseSplit'), phaseSplit);
+        gl.uniform1f(uLoc(progPrism, 'uReflScale'), 0.34);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 
-      if (t > 0.7 && t < 13.2) {
+      if (t > 0.55 && t < 12.1) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        gl.useProgram(pIce);
-        setView(pIce, cam, t, crys.c);
-        gl.uniform3fv(loc(pIce, 'HP'), heart);
-        gl.uniform1f(loc(pIce, 'GROW'), grown);
-        gl.uniform1f(loc(pIce, 'BA'), beat);
-        gl.uniform1f(loc(pIce, 'PH'), phase);
-        gl.uniform1f(loc(pIce, 'HI'), glow);
-        gl.uniform1f(loc(pIce, 'A'), aurora);
-        gl.uniform1f(loc(pIce, 'LOW'), night);
-        gl.uniform1f(loc(pIce, 'RING'), ring);
-        gl.uniform4fv(loc(pIce, 'POSE'), poseArr);
-        gl.bindVertexArray(vaoIce);
+        gl.useProgram(progLotus);
+        bindCameraUniforms(progLotus, cam, t, prism.center);
+        gl.uniform3fv(uLoc(progLotus, 'uHeartPos'), heartPos);
+        gl.uniform1f(uLoc(progLotus, 'uBloomGrow'), bloomGrow);
+        gl.uniform1f(uLoc(progLotus, 'uPulseAmp'), pulseAmp);
+        gl.uniform1f(uLoc(progLotus, 'uPulsePhase'), pulsePhase);
+        gl.uniform1f(uLoc(progLotus, 'uHeartGlow'), heartGlow);
+        gl.uniform1f(uLoc(progLotus, 'uAurora'), auroraAmt);
+        gl.uniform1f(uLoc(progLotus, 'uSkyGlow'), skyGlow);
+        gl.uniform1f(uLoc(progLotus, 'uRippleR'), rippleR);
+        gl.uniform4fv(uLoc(progLotus, 'uPartPose'), partPoseData);
+        gl.bindVertexArray(lotusVao);
 
-        for (const mir of [mirror, 0.0]) {
-          gl.uniform1f(loc(pIce, 'MIR'), mir);
-          if (t > BEATS[0]) {
-            gl.uniform1i(loc(pIce, 'FIELD'), 1);
-            gl.drawArraysInstanced(gl.TRIANGLES, 0, flower.count, field.count);
+        for (const mir of [mirrorAmt, 0.0]) {
+          gl.uniform1f(uLoc(progLotus, 'uMirrorAmt'), mir);
+          if (t > PULSE_TIMES[0]) {
+            gl.uniform1i(uLoc(progLotus, 'uIsField'), 1);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, lotusGeo.vertexCount, gardenField.count);
           }
-          gl.uniform1i(loc(pIce, 'FIELD'), 0);
-          gl.drawArrays(gl.TRIANGLES, 0, flower.count);
+          gl.uniform1i(uLoc(progLotus, 'uIsField'), 0);
+          gl.drawArrays(gl.TRIANGLES, 0, lotusGeo.vertexCount);
         }
       }
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      gl.useProgram(pGrain);
-      setView(pGrain, cam, t, crys.c);
-      gl.uniformMatrix3fv(loc(pGrain, 'CR'), false, crys.R);
-      gl.uniform3fv(loc(pGrain, 'HP'), heart);
-      gl.uniform1f(loc(pGrain, 'GROW'), grown);
-      gl.uniform1f(loc(pGrain, 'BA'), beat);
-      gl.uniform1f(loc(pGrain, 'PH'), phase);
-      gl.uniform1f(loc(pGrain, 'HI'), glow);
-      gl.uniform1f(loc(pGrain, 'OPN'), opened);
-      gl.uniform1f(loc(pGrain, 'SOL'), solid);
-      gl.bindVertexArray(vaoGrain);
-      for (const mir of [0.0, mirror]) {
-        gl.uniform1f(loc(pGrain, 'MIR'), mir);
-        gl.drawArrays(gl.POINTS, 0, grains.count);
+      gl.useProgram(progMote);
+      bindCameraUniforms(progMote, cam, t, prism.center);
+      gl.uniformMatrix3fv(uLoc(progMote, 'uPrismRot'), false, prism.rot);
+      gl.uniform3fv(uLoc(progMote, 'uHeartPos'), heartPos);
+      gl.uniform1f(uLoc(progMote, 'uBloomGrow'), bloomGrow);
+      gl.uniform1f(uLoc(progMote, 'uPulseAmp'), pulseAmp);
+      gl.uniform1f(uLoc(progMote, 'uPulsePhase'), pulsePhase);
+      gl.uniform1f(uLoc(progMote, 'uHeartGlow'), heartGlow);
+      gl.uniform1f(uLoc(progMote, 'uShardOpen'), shardOpen);
+      gl.uniform1f(uLoc(progMote, 'uPhaseSplit'), phaseSplit);
+      gl.bindVertexArray(moteVao);
+      for (const mir of [0.0, mirrorAmt]) {
+        gl.uniform1f(uLoc(progMote, 'uMirrorAmt'), mir);
+        gl.drawArrays(gl.POINTS, 0, moteCloud.count);
       }
 
-      gl.useProgram(pSnow);
-      setView(pSnow, cam, t, crys.c);
-      gl.bindVertexArray(vaoSnow);
-      gl.drawArrays(gl.POINTS, 0, snow.count);
+      gl.useProgram(progEmber);
+      bindCameraUniforms(progEmber, cam, t, prism.center);
+      gl.bindVertexArray(emberVao);
+      gl.drawArrays(gl.POINTS, 0, emberField.count);
 
       gl.disable(gl.BLEND);
-      gl.bindVertexArray(vaoQuad);
+      gl.bindVertexArray(quadVao);
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fboB1);
-      gl.viewport(0, 0, W >> 2, H >> 2);
-      gl.useProgram(pBlur);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rtBlurA);
+      gl.viewport(0, 0, viewW >> 2, viewH >> 2);
+      gl.useProgram(progBlur);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, texScene);
-      gl.uniform1i(loc(pBlur, 'S'), 0);
-      gl.uniform2f(loc(pBlur, 'DIR'), 1.0, 0.0);
-      gl.uniform1f(loc(pBlur, 'THRESH'), 0.65);
+      gl.uniform1i(uLoc(progBlur, 'uTex'), 0);
+      gl.uniform2f(uLoc(progBlur, 'uStepDir'), 1.0, 0.0);
+      gl.uniform1f(uLoc(progBlur, 'uCutoff'), 0.65);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fboB2);
-      gl.bindTexture(gl.TEXTURE_2D, texB1);
-      gl.uniform2f(loc(pBlur, 'DIR'), 0.0, 1.0);
-      gl.uniform1f(loc(pBlur, 'THRESH'), 0.0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rtBlurB);
+      gl.bindTexture(gl.TEXTURE_2D, texBlurA);
+      gl.uniform2f(uLoc(progBlur, 'uStepDir'), 0.0, 1.0);
+      gl.uniform1f(uLoc(progBlur, 'uCutoff'), 0.0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, W, H);
-      gl.useProgram(pFinal);
+      gl.viewport(0, 0, viewW, viewH);
+      gl.useProgram(progComposite);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, texScene);
-      gl.uniform1i(loc(pFinal, 'S'), 0);
+      gl.uniform1i(uLoc(progComposite, 'uSceneTex'), 0);
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, texB2);
-      gl.uniform1i(loc(pFinal, 'B'), 1);
+      gl.bindTexture(gl.TEXTURE_2D, texBlurB);
+      gl.uniform1i(uLoc(progComposite, 'uBloomTex'), 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      track.style.transform = `translateY(${-(t / T_END) * codeLines.length * 21}px)`;
+      scroller.style.transform = `translateY(${-(t / CYCLE_DUR) * lines.length * 21}px)`;
     }
 
-    requestAnimationFrame(frame);
+    requestAnimationFrame(tick);
   </script>
 </body>
 </html>
