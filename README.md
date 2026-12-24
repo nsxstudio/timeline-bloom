@@ -4,6 +4,8 @@ A real-time **WebGL2 / GLSL** procedural generative art loop running natively in
 
 **[Live Browser Demo](https://nsxstudio.github.io/timeline-bloom/)**
 
+![Emerald Crystal Lotus Preview](preview.jpg)
+
 ---
 
 ## Visual Breakdown (15.0s Seamless Loop • 60 BPM)
