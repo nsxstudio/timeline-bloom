@@ -1,27 +1,36 @@
-# timeline-bloom
+# Timeline Bloom — Emerald Crystal Lotus
 
-A faceted emerald crystal drops onto a frozen lake, opens into a lotus, and its shockwaves wake the shoreline around it. A seamless 16.37-second loop built in WebGL2 and GLSL, with no 3D engine and no image files.
+A real-time **WebGL2 / GLSL** procedural generative art loop running natively in the browser with zero external 3D libraries or texture assets.
 
-**Live demo:** https://nsxstudio.github.io/timeline-bloom/
+**[Live Browser Demo](https://nsxstudio.github.io/timeline-bloom/)**
 
-![timeline-bloom](preview.jpg)
+---
 
-The first shockwave blooms a field of 85 lotuses across the water, the second brings out the northern lights and eclipse ring behind the mountains, and the third ignites the runes along the Torii gate. Then every flower dissolves into grains of light that spiral back together and reform the crystal again.
+## Visual Breakdown (15.0s Seamless Loop • 60 BPM)
 
-## Run
+1. **Impact & Unfurl (`0.0s – 3.4s`)** — A faceted emerald-and-gold crystal prism strikes a dark reflective sanctuary floor, cracking the surface with Voronoi light veins and unfurling **18 translucent petals** across three concentric tiers around **12 glowing core stamens**.
+2. **Ripple & Awakening (`3.5s – 7.9s`)** — Three harmonic heartbeats send emerald-gold shockwaves outward, blooming **88 instanced lotus blossoms** across the horizon, igniting dual spiral energy wisps, emerald aurora curtains, and a glowing **Torii gate** beneath an eclipsed corona.
+3. **Dissolve & Vortex Reclaim (`9.0s – 15.0s`)** — The lotus field dissolves into **7,000 luminous motes** that spiral inward along a quintic vortex curve, fusing back into the suspended crystal prism for a seamless loop.
 
-Open `index.html` in any modern desktop or mobile browser with WebGL2 enabled, or open the live link above. No build tools or local server needed.
+---
 
-The post-processing pipeline uses clamped `RGBA8` render targets with a two-pass separable bloom so it runs smoothly at 60fps on mobile GPUs without half-float precision glitches.
+## Technical Highlights
 
-## How it works
+* **Zero Dependencies:** Single self-contained `index.html` using raw **WebGL2 (`GLSL ES 3.00`)** and vanilla JavaScript.
+* **Custom Shader Pipeline:**
+  * Ray-marched convex crystal prism with internal refraction and Fresnel reflections (`PRISM_FS`).
+  * Procedural environment pass featuring multi-octave ridge mountains, Voronoi surface cracks, a hexagonal rune halo, Torii gate SDF, and emerald aurora curtains (`SANCTUARY_FS`).
+  * Instanced 3D petal mesh with per-tier hinge kinematics, subsurface core glow, and vein shockwaves (`LOTUS_VS` / `LOTUS_FS`).
+  * Two-pass separable Gaussian bloom and filmic tone mapping (`BLOOM_BLUR_FS` / `COMPOSITE_FS`).
 
-The lotus is a procedural mesh of 17 petals across three rings and 11 central needles, drawn with translucent ice shading, frost edges, and a pulsing hex-rune halo on the water. Around 6,800 particles sit on the mesh surfaces and energy wisps, each storing both its petal position and its target point inside the crystal so the bloom can dissolve and reform cleanly.
+---
 
-The crystal is ray-traced as an intersection of 30 planes. Rays refract on entry, bounce twice inside through a glowing golden core, and split slightly by wavelength for colored edges.
+## Run Locally
 
-The mountains are ray-marched from a ridged-noise height map, the lake fractures along a Voronoi grid, and events are timed to 18 beats at 66 BPM so everything returns to its exact starting state at 16.37 seconds.
+No build step required—open `index.html` directly in any modern desktop or mobile browser with WebGL2 enabled.
+
+---
 
 ## License
 
-MIT
+MIT License — built by **NSX Studio**.
